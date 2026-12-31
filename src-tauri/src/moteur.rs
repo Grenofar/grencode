@@ -1,8 +1,7 @@
-//! Démarrage et arrêt du modèle local, mémoire utilisée.
+//! Démarrage et arrêt de l'IA locale, mémoire utilisée.
+use crate::ia::{self, Reponse};
 use serde_json::{json, Value};
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -10,82 +9,88 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::State;
 
-/// Verrou partagé avec `ia-code` : le modèle reste chargé tant qu'une fenêtre le garde.
+/// Le verrou de l'IA lancée, et son id. Le serveur reste chargé tant qu'un programme garde ce verrou.
 #[derive(Default)]
-pub struct Moteur(Mutex<Option<File>>);
+pub struct Moteur(Mutex<Option<(File, String)>>);
 
-fn journal() -> std::path::PathBuf { crate::maison().join(".cache/ia-serveur.log") }
-fn verrou() -> String {
-    let d = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| crate::maison().join(".cache").display().to_string());
-    format!("{d}/ia-code.verrou")
+fn journal() -> std::path::PathBuf { crate::donnees().join("serveur.log") }
+fn verrou(p: &Value) -> String {
+    let d = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| crate::donnees().display().to_string());
+    let nom = p["verrou"].as_str().map(String::from).unwrap_or_else(|| format!("grencode-{}.verrou", p["id"].as_str().unwrap_or("ia")));
+    format!("{d}/{nom}")
+}
+fn commande_de(p: &Value) -> Option<&str> { p["commande"].as_str().map(str::trim).filter(|c| !c.is_empty()) }
+fn sur_ce_pc(p: &Value) -> bool {
+    let u = p["url"].as_str().unwrap_or("");
+    ["http://127.0.0.1", "http://localhost", "http://[::1]"].iter().any(|d| u.starts_with(d))
 }
 
-fn http(chemin: &str) -> Option<String> {
-    let mut s = TcpStream::connect_timeout(&"127.0.0.1:8089".parse().unwrap(), Duration::from_millis(300)).ok()?;
-    s.set_read_timeout(Some(Duration::from_millis(1500))).ok()?;
-    write!(s, "GET {chemin} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").ok()?;
-    let mut r = String::new();
-    s.read_to_string(&mut r).ok()?;
-    let (tete, corps) = r.split_once("\r\n\r\n")?;
-    tete.lines().next()?.contains(" 200").then(|| corps.to_string())
-}
-
-#[tauri::command(async)]
-pub fn moteur_etat() -> Value {
-    if http("/health").is_none() {
-        let charge = TcpStream::connect_timeout(&"127.0.0.1:8089".parse().unwrap(), Duration::from_millis(300)).is_ok();
-        return json!({"etat": if charge { "charge" } else { "arrete" }});
-    }
-    let p: Value = http("/props").and_then(|c| serde_json::from_str(&c).ok()).unwrap_or_default();
-    let modele = p["model_path"].as_str().unwrap_or("");
-    let mode = if modele.contains("REAP") { "rapide" } else if p["modalities"]["vision"] == true { "images" } else { "normal" };
-    json!({"etat": "pret", "mode": mode, "contexte": p["default_generation_settings"]["n_ctx"]})
+/// Contexte réel annoncé par llama.cpp. Les autres serveurs ne le donnent pas.
+fn contexte_reel(p: &Value) -> Option<u64> {
+    if !sur_ce_pc(p) { return None; }
+    let base = p["url"].as_str()?.trim_end_matches('/').trim_end_matches("/v1");
+    let v: Value = ureq::get(&format!("{base}/props")).timeout(Duration::from_secs(1)).call().ok()?.into_json().ok()?;
+    v["default_generation_settings"]["n_ctx"].as_u64()
 }
 
 #[tauri::command(async)]
-pub fn moteur_demarrer(m: State<Moteur>, mode: String) -> Result<Value, String> {
+pub fn moteur_etat(m: State<Moteur>, ia: String) -> Value {
+    let lance = m.0.lock().unwrap().as_ref().map(|x| x.1.clone());
+    let Ok(p) = ia::trouver(&ia) else { return json!({"etat": "aucune", "lance": lance}) };
+    let etat = match ia::interroger(&p).0 { Reponse::Prete => "pret", Reponse::Charge => "charge", Reponse::CleRefusee => "cle", Reponse::Absente => "arrete" };
+    let contexte = if etat == "pret" { contexte_reel(&p) } else { None };
+    json!({"etat": etat, "contexte": contexte.or(p["contexte"].as_u64()), "lance": lance})
+}
+
+#[tauri::command(async)]
+pub fn moteur_demarrer(m: State<Moteur>, ia: String) -> Result<Value, String> {
+    let p = ia::trouver(&ia)?;
+    let Some(commande) = commande_de(&p) else { return Ok(json!({"deja": true})) };
     let mut garde = m.0.lock().unwrap();
-    let f = OpenOptions::new().create(true).truncate(false).write(true).open(verrou()).map_err(|e| e.to_string())?;
+    if garde.as_ref().is_some_and(|x| x.1 == ia) && ia::interroger(&p).0 != Reponse::Absente { return Ok(json!({"deja": true})); }
+    let f = OpenOptions::new().create(true).truncate(false).write(true).open(verrou(&p)).map_err(|e| e.to_string())?;
     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } != 0 {
-        return Err("Le modèle est en train de s'arrêter. Réessaie dans quelques secondes.".into());
+        return Err("L'IA est en train de s'arrêter. Réessaie dans quelques secondes.".into());
     }
-    if TcpStream::connect_timeout(&"127.0.0.1:8089".parse().unwrap(), Duration::from_millis(300)).is_ok() {
-        *garde = Some(f);
+    if ia::interroger(&p).0 != Reponse::Absente {
+        *garde = Some((f, ia));
         return Ok(json!({"deja": true}));
     }
-    let _ = std::fs::create_dir_all(crate::maison().join(".cache"));
     let log = File::create(journal()).map_err(|e| e.to_string())?;
-    let mut c = crate::commande(crate::maison().join(".local/bin/ia-serveur"));
-    match mode.as_str() {
-        "rapide" => { c.env("IA_MODE", "rapide"); }
-        "images" => { c.env("IA_VISION", "1").env("IA_CONTEXTE", "65536"); }
-        "leger" => { c.env("IA_CONTEXTE", "65536"); }
-        _ => {}
-    }
-    let mut enfant = c
+    let mut enfant = crate::commande("sh").args(["-c", commande]).current_dir(crate::maison())
         .stdin(Stdio::null()).stdout(log.try_clone().map_err(|e| e.to_string())?).stderr(log)
-        .process_group(0).spawn().map_err(|e| format!("ia-serveur ne démarre pas : {e}"))?;
+        .process_group(0).spawn().map_err(|e| format!("La commande ne démarre pas : {e}"))?;
     let pid = enfant.id().to_string();
     std::thread::spawn(move || enfant.wait());
-    // Gardien : arrête le modèle quand plus personne ne tient le verrou, même si l'app plante.
+    // Gardien : arrête le serveur et ses enfants quand plus personne ne tient le verrou, même si l'app plante.
     let mut g = crate::commande("bash")
-        .args(["-c", r#"trap "" HUP; flock -x "$1" true; grep -qa llama-server "/proc/$2/cmdline" && kill "$2""#, "_", &verrou(), &pid])
+        .args(["-c", r#"trap "" HUP; flock -x "$1" true; [ "$(ps -o pgid= -p "$2" | tr -d ' ')" = "$2" ] && kill -- "-$2""#, "_", &verrou(&p), &pid])
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .process_group(0).spawn().map_err(|e| e.to_string())?;
     std::thread::spawn(move || g.wait());
-    *garde = Some(f);
+    *garde = Some((f, ia));
     Ok(json!({"deja": false}))
 }
 
-/// Rend le verrou. Le gardien arrête le modèle si aucun terminal ne l'utilise.
+/// Rend le verrou. Le gardien arrête le serveur si aucun autre programme ne l'utilise.
 #[tauri::command(async)]
-pub fn moteur_arreter(m: State<Moteur>) -> bool {
-    m.0.lock().unwrap().take();
+pub fn moteur_arreter(m: State<Moteur>, ia: String) -> bool {
+    let lance = m.0.lock().unwrap().take().map(|x| x.1);
+    let Ok(p) = ia::trouver(&lance.unwrap_or(ia)) else { return true };
+    if commande_de(&p).is_none() { return true; }
     for _ in 0..40 {
-        if TcpStream::connect_timeout(&"127.0.0.1:8089".parse().unwrap(), Duration::from_millis(200)).is_err() { return true; }
+        if ia::interroger(&p).0 == Reponse::Absente { return true; }
         std::thread::sleep(Duration::from_millis(200));
     }
     false
+}
+
+/// Dernières lignes du journal du serveur, pour expliquer un démarrage raté.
+#[tauri::command]
+pub fn moteur_journal() -> String {
+    let t = std::fs::read(journal()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let l: Vec<&str> = t.lines().filter(|l| !l.trim().is_empty()).collect();
+    l[l.len().saturating_sub(4)..].join("\n")
 }
 
 fn pss(pid: u32) -> u64 {
@@ -114,7 +119,7 @@ pub fn memoire() -> Value {
             file.push((*pid, n));
         }
     }
-    let modele = procs.iter().filter(|p| p.2.starts_with("llama-server"))
+    let modele = procs.iter().filter(|p| p.2.starts_with("llama-server") || p.2.starts_with("ollama"))
         .map(|p| std::fs::read_to_string(format!("/proc/{}/status", p.0)).ok()
             .and_then(|t| t.lines().find(|l| l.starts_with("VmRSS")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())).unwrap_or(0))
         .sum::<u64>();

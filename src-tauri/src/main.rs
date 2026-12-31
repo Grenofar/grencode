@@ -19,6 +19,8 @@ pub fn maison() -> PathBuf {
     PathBuf::from(std::env::var("HOME").expect("HOME absent"))
 }
 pub fn donnees() -> PathBuf {
+    #[cfg(feature = "essai")]
+    if let Ok(d) = std::env::var("GRENCODE_DONNEES") { let _ = fs::create_dir_all(&d); return d.into(); }
     let nouveau = maison().join(".local/share/grencode");
     let ancien = maison().join(".local/share/grenstudio");
     if !nouveau.exists() && ancien.exists() {
@@ -81,6 +83,17 @@ fn ouvrir_instructions(dossier: String) -> Result<(), String> {
 /// L'interface est prête : la fenêtre s'affiche, sans éclair blanc.
 #[tauri::command]
 fn pret(fenetre: tauri::WebviewWindow) {
+    // Pilotage pour les essais : exécute dans la page chaque « ordre.js » déposé dans ce dossier.
+    #[cfg(feature = "essai")]
+    if let Ok(d) = std::env::var("GRENCODE_PILOTE") {
+        if std::env::var("GRENCODE_CACHE").is_err() { let _ = fenetre.show(); }
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let f = PathBuf::from(&d).join("ordre.js");
+            if let Ok(js) = fs::read_to_string(&f) { let _ = fs::remove_file(&f); let _ = fenetre.eval(js); }
+        });
+        return;
+    }
     #[cfg(feature = "essai")]
     if let Ok(f) = std::env::var("GRENCODE_ESSAI") {
         let _ = fenetre.eval(fs::read_to_string(f).unwrap_or_default());
@@ -135,9 +148,9 @@ fn main() {
             environnement, ouvrir_instructions, pret, etat_lire, etat_ecrire, ouvrir, dossier_discussions, image_enregistrer,
             discussions::lister, discussions::lire, discussions::consommation,
             discussions::mesure_ajouter, discussions::mesures,
-            moteur::moteur_etat, moteur::moteur_demarrer, moteur::moteur_arreter, moteur::memoire,
+            moteur::moteur_etat, moteur::moteur_demarrer, moteur::moteur_arreter, moteur::moteur_journal, moteur::memoire,
             qwen::envoyer, qwen::controler,
-            ia::cle_ecrire
+            ia::cle_ecrire, ia::ia_detecter
         ])
         .build(tauri::generate_context!())
         .expect("démarrage impossible");

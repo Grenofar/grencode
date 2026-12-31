@@ -61,7 +61,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .point.charge, .point.actif { background: var(--alerte); animation: pouls 1.4s ease-in-out infinite; } @keyframes pouls { 50% { opacity: .35; } }
 .afficher { display: block; height: 34px; padding: 0 9px 0 36px; color: var(--texte-2); width: 100%; text-align: left; } .afficher:hover { color: var(--texte); background: var(--survol); }
 .rien { padding: 8px 9px; color: var(--texte-2); font-size: 13.5px; }
-#modele { display: flex; align-items: center; gap: 10px; margin: 0 11px 8px; padding: 0 11px; height: 35px; background: var(--creux); font-size: 13.5px; text-align: left; } #modele:hover { background: var(--actif); } #modele .bout { width: 16px; height: 16px; }
+:is(#modele, #maj) { display: flex; align-items: center; gap: 10px; margin: 0 11px 8px; padding: 0 11px; height: 35px; background: var(--creux); font-size: 13.5px; text-align: left; } .carte-bas:hover, #modele:hover { background: var(--actif); } #modele .bout, #maj svg { width: 16px; height: 16px; } #maj span { display: flex; }
 .bas { padding: 4px 8px 8px; }
 input.nommer { width: 100%; height: 28px; background: var(--creux); border: 1px solid var(--accent); border-radius: 7px; padding: 0 9px; outline: 0; }
 
@@ -166,3 +166,8 @@ dialog::backdrop { background: #0009; }
 @media (max-width: 1120px) { #details { display: none; } .force-details #details { display: block; position: absolute; right: 0; top: 45px; bottom: 0; z-index: 15; background: var(--fond); box-shadow: var(--ombre); } }
 @media (max-width: 820px) { #cote { display: none; } .montrer { display: grid; } .ouvert #cote { display: flex; position: absolute; z-index: 20; inset: 0 auto 0 0; box-shadow: var(--ombre); } #tours, #zone { padding-left: 14px; padding-right: 14px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+/* Formulaires des réglages */
+.formulaire { display: grid; gap: 13px; margin-top: 14px; padding: 16px; border: 1px solid var(--bord); border-radius: 12px; }
+.formulaire label { display: grid; gap: 5px; font-size: 13.5px; color: var(--texte-2); } .formulaire label.case { display: flex; align-items: center; gap: 9px; color: var(--texte); }
+.formulaire :is(input:not([type=checkbox]), textarea) { width: 100%; background: var(--creux); border: 1px solid var(--bord-fort); border-radius: 8px; padding: 7px 10px; outline: 0; color: var(--texte); font-size: 14px; } .formulaire :is(input, textarea):focus { border-color: var(--accent); } .formulaire textarea { min-height: 62px; resize: vertical; }
+.avertir { color: var(--alerte); font-size: 13.5px; }

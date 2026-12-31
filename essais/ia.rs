@@ -55,3 +55,32 @@ fn les_modeles_proposes_par_un_serveur_sont_lus() {
     assert_eq!(modeles_de(&r), vec!["a", "b"]);
     assert!(modeles_de(&json!({"erreur": 1})).is_empty());
 }
+
+#[test]
+fn les_champs_facultatifs_sont_controles() {
+    let mut p = profil();
+    p["commande"] = json!("llama-server -m m.gguf --port 8080");
+    p["verrou"] = json!("ia-code.verrou");
+    assert_eq!(valider(&p), Ok(()));
+    p["verrou"] = json!("../../x");
+    assert!(valider(&p).is_err());
+    p["verrou"] = json!("ok"); p["commande"] = json!(3);
+    assert!(valider(&p).is_err());
+}
+
+#[test]
+fn un_serveur_absent_ou_protege_est_reconnu() {
+    use std::io::{Read, Write};
+    let serveur = |reponse: &'static str| {
+        let s = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = s.local_addr().unwrap().port();
+        std::thread::spawn(move || { let (mut c, _) = s.accept().unwrap(); let mut b = [0; 2048]; let _ = c.read(&mut b); let _ = c.write_all(reponse.as_bytes()); });
+        json!({"url": format!("http://127.0.0.1:{port}/v1")})
+    };
+    let corps = "{\"data\":[{\"id\":\"a\"}]}";
+    let ok: &'static str = Box::leak(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corps}", corps.len()).into_boxed_str());
+    assert_eq!(interroger(&serveur(ok)), (Reponse::Prete, vec!["a".to_string()]));
+    assert_eq!(interroger(&serveur("HTTP/1.1 503 X\r\nContent-Length: 0\r\n\r\n")).0, Reponse::Charge);
+    assert_eq!(interroger(&serveur("HTTP/1.1 401 X\r\nContent-Length: 0\r\n\r\n")).0, Reponse::CleRefusee);
+    assert_eq!(interroger(&json!({"url": "http://127.0.0.1:9/v1"})).0, Reponse::Absente);
+}

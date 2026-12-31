@@ -1,4 +1,7 @@
 import { md, esc, colorer } from './md.js';
+import { pageIa } from './page-ia.js';
+import { pageMcp } from './page-mcp.js';
+import { pageMaj, chercherMaj } from './page-maj.js';
 const T = window.__TAURI__, appel = T.core.invoke, $ = s => document.querySelector(s);
 
 // ---------- Petits outils ----------
@@ -33,17 +36,15 @@ function dire(t) { const d = h('div', { text: t }); $('#annonces').append(d); se
 const copier = async t => { try { await navigator.clipboard.writeText(t); } catch { const a = h('textarea'); a.value = t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); } };
 
 // ---------- État ----------
-let P = { theme: 'sombre', taille: 15, mode: 'auto', modele: 'normal', vue: 'code', noms: {}, masquees: {}, dossiers: [], replis: {}, dossier: null, replie: false, details: true };
+let P = { theme: 'sombre', taille: 15, mode: 'auto', ias: [], ia: null, vue: 'code', noms: {}, masquees: {}, dossiers: [], replis: {}, dossier: null, replie: false, details: true };
 const S = { liste: [], conv: new Map(), id: null, moteur: { etat: 'arrete' }, DISC: '', pieces: [], brouillons: {}, plus: {}, passe: [], futur: [] };
+const garderVite = () => { clearTimeout(ecriture); return appel('etat_ecrire', { etat: P }).catch(e => dire('Réglages non enregistrés : ' + e)); };
 let ecriture; const garder = () => { clearTimeout(ecriture); ecriture = setTimeout(() => appel('etat_ecrire', { etat: P }).catch(e => dire('Réglages non enregistrés : ' + e)), 250); };
 const MODES = {
   plan: ['Plan', 'Lit et propose, ne modifie rien'], default: ['Demander', 'Demande avant chaque modification et commande'],
   'auto-edit': ['Modifications auto', 'Modifie les fichiers seul, demande pour les commandes'], auto: ['Auto', 'Fait seul ce qu’il juge sûr, demande pour le reste'], yolo: ['YOLO', 'Fait tout sans demander. Il peut se tromper.']
 };
-const MODELES = {
-  normal: ['Normal', 'Modèle complet, contexte 128k'], leger: ['Contexte 64k', 'Modèle complet, plus rapide'],
-  rapide: ['Rapide', 'Modèle allégé, se trompe plus souvent'], images: ['Images', 'Lit les captures, contexte 64k']
-};
+const iaChoisie = () => P.ias.find(i => i.id === P.ia) || null;
 const cur = () => S.conv.get(S.id), estDisc = c => c.dossier === S.DISC;
 const titreDe = c => P.noms[c.id] || (c.titre || '').replace(/\s+/g, ' ') || 'Nouvelle session';
 
@@ -144,10 +145,11 @@ function relayer(c) {
 }
 async function envoyer() {
   const c = cur(), txt = $('#texte').value.trim(); if (!txt && !S.pieces.length) return;
+  if (!iaChoisie()) { dire('Ajoute d’abord une IA.'); return reglages('ia'); }
   if (!c.dossier) { await choisirDossier(); return; }
   const demande = [txt, ...S.pieces.map(p => '@' + p.replace(/ /g, '\\ '))].filter(Boolean).join('\n');
   const img = S.pieces.some(p => /\.(png|jpe?g|webp|gif)$/i.test(p));
-  if (img && !(S.moteur.mode === 'images' || (S.moteur.etat === 'arrete' && P.modele === 'images'))) { dire('Pour montrer une image, choisis d’abord le modèle « Images », sous la zone de saisie.'); return; }
+  if (img && !iaChoisie()?.images) { dire('Pour montrer une image, choisis une IA qui sait lire les images, sous la zone de saisie.'); return; }
   $('#texte').value = ''; S.pieces = []; delete S.brouillons[c.id]; pieces(); ajuster();
   if (c.tour) { c.file.push(demande); attente(); return; }
   partir(c, demande);
@@ -158,17 +160,28 @@ async function partir(c, demande, relais) {
   if (c.id === S.id) { tout(); versBas(true); } else dessinerListe();
   battre();
   try {
-    if (!await pret(t)) throw 'Le modèle ne démarre pas. ' + ((await etatMoteur()).etat === 'charge' ? 'Il charge encore : réessaie dans un instant.' : 'Ferme les jeux et le navigateur, puis réessaie.');
+    if (!await pret(t)) throw await raisonEchec();
     if (t.coupe) return finir(c);
     t.etape = 'Lecture'; t.parti = true;
-    await appel('envoyer', { session: c.id, dossier: c.dossier, texte: relais ? RELAIS + demande : demande, reprise: !c.neuve, mode: P.mode, images: S.moteur.mode === 'images' }); c.neuve = false;
+    await appel('envoyer', { session: c.id, dossier: c.dossier, texte: relais ? RELAIS + demande : demande, reprise: !c.neuve, mode: P.mode, ia: P.ia }); c.neuve = false;
   } catch (e) { t.items.push({ k: 'erreur', t: String(e) }); finir(c); }
 }
-async function etatMoteur() { S.moteur = await appel('moteur_etat').catch(() => ({ etat: 'arrete' })); dessinerModele(); return S.moteur; }
+async function etatMoteur() { S.moteur = await appel('moteur_etat', { ia: P.ia || '' }).catch(() => ({ etat: 'arrete' })); dessinerModele(); return S.moteur; }
+async function raisonEchec() {
+  const p = iaChoisie(); if (!p) return 'Aucune IA choisie.';
+  if (S.moteur.etat === 'charge') return 'L’IA charge encore : réessaie dans un instant.';
+  if (!p.commande) return `${p.nom} ne répond pas à l’adresse ${p.url}. Vérifie qu’elle est lancée.`;
+  return `${p.nom} ne démarre pas.\n${await appel('moteur_journal').catch(() => '')}`;
+}
 async function pret(t) {
-  if ((await etatMoteur()).etat === 'pret') { await appel('moteur_demarrer', { mode: P.modele }).catch(() => {}); return true; }
-  if (t) t.etape = 'Chargement du modèle'; await appel('moteur_demarrer', { mode: P.modele }); S.moteur = { etat: 'charge' }; dessinerModele();
-  for (let i = 0, mort = 0; i < 180; i++) { await new Promise(r => setTimeout(r, 1000)); const e = (await etatMoteur()).etat; if (e === 'pret') return true; mort = e === 'arrete' ? mort + 1 : 0; if (mort > 20 || t?.coupe) return !!t?.coupe; }
+  const p = iaChoisie(); let e = await etatMoteur();
+  // Une autre IA lancée par l'app occupe la mémoire : on l'arrête d'abord.
+  if (e.lance && e.lance !== P.ia) { if (t) t.etape = 'Change d’IA'; if (!await appel('moteur_arreter', { ia: e.lance })) throw 'L’ancienne IA reste chargée : un autre programme l’utilise.'; e = await etatMoteur(); }
+  if (e.etat === 'cle') throw 'La clé de cette IA est refusée. Vérifie-la dans Paramètres, IA.';
+  if (e.etat === 'pret') { await appel('moteur_demarrer', { ia: P.ia }).catch(() => {}); return true; }
+  if (!p?.commande && e.etat !== 'charge') return false;
+  if (t) t.etape = 'Chargement de l’IA'; await appel('moteur_demarrer', { ia: P.ia }); S.moteur = { ...S.moteur, etat: 'charge' }; dessinerModele();
+  for (let i = 0, mort = 0; i < 240; i++) { await new Promise(r => setTimeout(r, 1000)); const s = (await etatMoteur()).etat; if (s === 'pret') return true; mort = s === 'arrete' ? mort + 1 : 0; if (mort > 25 || t?.coupe) return !!t?.coupe; }
   return false;
 }
 function arreter() {
@@ -317,11 +330,11 @@ function dessinerFil() {
   if (c.charge) return T0.append(h('div.rien', { text: 'Ouverture de la discussion…' }));
   if (!c.tours.length) {
     const chat = P.vue === 'chat', H = new Date().getHours();
-    T0.append(h('div.accueil', {}, h('h1', { text: chat ? (H < 5 || H > 17 ? 'Bonsoir. ' : 'Bonjour. ') + 'De quoi on parle ?' : c.dossier ? `On construit quoi dans ${base(c.dossier)} ?` : 'Choisis un dossier pour commencer.' }), h('p', { text: chat ? 'Pose une question, ou demande une recherche sur Internet. Aucun projet n’est ouvert.' : 'Qwen lit et modifie les fichiers de ce dossier. Donne-lui une seule tâche à la fois : il ira plus vite.' }), !chat && !c.dossier ? h('div.boutons', {}, h('button.bouton.fort', { text: 'Choisir un dossier', onclick: choisirDossier })) : null)); return;
+    T0.append(h('div.accueil', {}, h('h1', { text: chat ? (H < 5 || H > 17 ? 'Bonsoir. ' : 'Bonjour. ') + 'De quoi on parle ?' : c.dossier ? `On construit quoi dans ${base(c.dossier)} ?` : 'Choisis un dossier pour commencer.' }), h('p', { text: chat ? 'Pose une question, ou demande une recherche sur Internet. Aucun projet n’est ouvert.' : 'L’IA lit et modifie les fichiers de ce dossier. Donne-lui une seule tâche à la fois : elle ira plus vite.' }), !chat && !c.dossier ? h('div.boutons', {}, h('button.bouton.fort', { text: 'Choisir un dossier', onclick: choisirDossier })) : null)); return;
   }
   c.tours.forEach(dessinerTour); versBas(); requestAnimationFrame(versBas);
 }
-const fenetre = c => S.moteur.contexte || c.fenetre || 131072;
+const fenetre = c => S.moteur.contexte || iaChoisie()?.contexte || c.fenetre || 131072;
 const partCtx = c => Math.min(1, (c?.ctx || 0) / fenetre(c || {})), teinte = p => p > .85 ? 'var(--mal)' : p > .65 ? 'var(--alerte)' : 'var(--accent)';
 function dessinerContexte() {
   const p = partCtx(cur()), b = $('#contexte'), L = 2 * Math.PI * 9;
@@ -353,19 +366,20 @@ function mesureVive(c, t, v, n) { if (!P.details || !vives.t?.isConnected) retur
 function bouton() { const occ = !!cur()?.tour, plein = $('#texte').value.trim() || S.pieces.length, b = $('#envoyer'); indice(); b.innerHTML = ico(occ && !plein ? 'stop' : 'fleche'); b.disabled = !occ && !plein; b.classList.toggle('pret', !!plein); b.classList.toggle('stop', occ && !plein); b.title = occ && !plein ? 'Arrêter (Échap)' : occ ? 'Transmettre pendant le travail (Entrée)' : 'Envoyer (Entrée)'; b.setAttribute('aria-label', b.title); }
 function attente() {
   const c = cur(), n = c?.file.length, t = c?.tour;
-  $('#attente').replaceChildren(...(n ? [h('span', { text: `${t?.relais ? 'Transmis à Qwen' : 'Après l’action en cours'} : ${c.file.join(' · ')}`, title: c.file.join('\n') }), !t?.relais && h('button.bouton', { text: 'Envoyer maintenant', title: 'Interrompt l’action en cours', onclick: () => relayer(c) }), !t?.relais && h('button.bouton', { text: 'Annuler', onclick: () => { $('#texte').value = [...c.file, $('#texte').value].filter(Boolean).join('\n'); c.file = []; attente(); ajuster(); } })].filter(Boolean) : []));
+  $('#attente').replaceChildren(...(n ? [h('span', { text: `${t?.relais ? 'Transmis à l’IA' : 'Après l’action en cours'} : ${c.file.join(' · ')}`, title: c.file.join('\n') }), !t?.relais && h('button.bouton', { text: 'Envoyer maintenant', title: 'Interrompt l’action en cours', onclick: () => relayer(c) }), !t?.relais && h('button.bouton', { text: 'Annuler', onclick: () => { $('#texte').value = [...c.file, $('#texte').value].filter(Boolean).join('\n'); c.file = []; attente(); ajuster(); } })].filter(Boolean) : []));
 }
-const nomModele = () => { const m = S.moteur; return MODELES[m.etat !== 'pret' ? P.modele : m.mode !== 'normal' ? m.mode : m.contexte === 65536 ? 'leger' : 'normal'][0]; };
 function dessinerModele() {
-  const m = S.moteur, e = $('#modele'); e.replaceChildren(h(`span.point.${m.etat}`), h('span', { text: m.etat === 'pret' ? 'Modèle prêt' : m.etat === 'charge' ? 'Chargement du modèle…' : 'Démarrer le modèle' }), h('span.vide')); e.insertAdjacentHTML('beforeend', ico(m.etat === 'arrete' ? 'droite' : 'points', 'bout'));
-  $('#variante').replaceChildren(h('span', { text: 'Qwen 35B' }), h('em', { text: nomModele() }));
+  const p = iaChoisie(), etat = p ? S.moteur.etat : 'arrete', e = $('#modele');
+  const texte = !p ? 'Ajouter une IA' : { pret: 'IA prête', charge: 'Chargement de l’IA…', cle: 'Clé refusée' }[etat] || (p.commande ? 'Démarrer l’IA' : 'IA injoignable');
+  e.replaceChildren(h(`span.point.${etat}`), h('span', { text: texte }), h('span.vide')); e.insertAdjacentHTML('beforeend', ico(p && etat !== 'arrete' ? 'points' : 'droite', 'bout'));
+  $('#variante').replaceChildren(h('span', { text: p ? p.nom : 'Choisir une IA' }));
 }
 function choix() {
   const c = cur(), [n] = MODES[P.mode], m = $('#mode'), d = $('#dossier'); m.innerHTML = ico('bouclier') + `<span>${n}</span>`; m.classList.toggle('risque', P.mode === 'yolo');
   d.hidden = P.vue === 'chat'; d.innerHTML = ico('cube') + `<span>${esc(c.dossier ? base(c.dossier) : 'Choisir un dossier')}</span>`; d.title = c.dossier || ''; d.disabled = c.tours.length > 0;
 }
 function pieces() { $('#pieces').replaceChildren(...S.pieces.map((p, n) => h('span.piece', { title: p }, base(p), h('button', { type: 'button', html: ico('croix'), 'aria-label': 'Retirer ' + base(p), onclick: () => { S.pieces.splice(n, 1); pieces(); } })))); bouton(); }
-const indice = () => { $('#texte').placeholder = cur()?.tour ? 'Ajoute une précision, Qwen en tiendra compte' : P.vue === 'chat' ? 'Écris ton message' : 'Décris ce que tu veux faire'; };
+const indice = () => { $('#texte').placeholder = cur()?.tour ? 'Ajoute une précision, l’IA en tiendra compte' : P.vue === 'chat' ? 'Écris ton message' : 'Décris ce que tu veux faire'; };
 function ajuster() { const t = $('#texte'); t.style.height = 'auto'; if (t.value && t.clientWidth) t.style.height = t.scrollHeight + 'px'; bouton(); }
 let largeur = 0; new ResizeObserver(() => { const l = $('#texte').clientWidth; if (l !== largeur) { largeur = l; ajuster(); } }).observe($('#texte'));
 function tout() { document.body.classList.remove('ouvert'); dessinerListe(); dessinerTitre(); choix(); dessinerFil(); dessinerContexte(); attente(); pieces(); ajuster(); dessinerDetails(); $('#bas').hidden = true; }
@@ -377,19 +391,22 @@ function menu(ancre, items) {
   m.hidden = false; const a = ancre.getBoundingClientRect(), r = m.getBoundingClientRect(); m.style.left = Math.max(8, Math.min(a.left, innerWidth - r.width - 8)) + 'px'; m.style.top = Math.max(8, a.bottom + r.height + 8 > innerHeight ? a.top - r.height - 6 : a.bottom + 6) + 'px'; m.querySelector('button').focus();
 }
 function fermerMenu() { const m = $('#menu'); if (m.hidden) return; m.hidden = true; m._a?.isConnected && m._a.focus(); }
-async function changerModele(m) {
-  P.modele = m; garder(); if ([...S.conv.values()].some(c => c.tour)) return dire('Attends la fin de la demande en cours pour changer de modèle.');
-  if (S.moteur.etat !== 'arrete') { if (!await appel('moteur_arreter')) return dire('Le modèle reste chargé : une autre fenêtre Qwen Code l’utilise. Ferme-la, puis réessaie.'); }
-  pret().then(ok => ok || dire('Le modèle ne démarre pas. Ferme les jeux et le navigateur, puis réessaie.'), e => dire(String(e)));
+async function changerModele(id) {
+  if ([...S.conv.values()].some(c => c.tour)) return dire('Attends la fin de la demande en cours pour changer d’IA.');
+  P.ia = id; garder(); await garderVite(); dessinerModele(); dessinerContexte();
+  if (iaChoisie()?.commande) pret().then(async ok => ok || dire(await raisonEchec()), e => dire(String(e))); else { const l = S.moteur.lance; if (l) await appel('moteur_arreter', { ia: l }); etatMoteur(); }
 }
-const menuModele = e => menu(e.currentTarget, [...Object.entries(MODELES).map(([k, [n, d]]) => [n, d, () => changerModele(k), P.modele === k]), null, S.moteur.etat === 'arrete' ? ['Démarrer le modèle', 'Il démarre aussi tout seul au premier message', () => changerModele(P.modele)] : ['Éteindre', 'Libère la RAM et la carte graphique', async () => { if ([...S.conv.values()].some(c => c.tour)) return dire('Arrête d’abord la demande en cours.'); if (!await appel('moteur_arreter')) dire('Le modèle reste chargé : une autre fenêtre Qwen Code l’utilise.'); etatMoteur(); }]]);
-$('#variante').onclick = menuModele; $('#modele').onclick = e => S.moteur.etat === 'arrete' ? changerModele(P.modele) : menuModele(e);
+const menuModele = e => menu(e.currentTarget, [...P.ias.map(p => [p.nom, `${p.modele} · contexte ${Math.round(p.contexte / 1024)}k`, () => changerModele(p.id), P.ia === p.id]), ...(P.ias.length ? [null] : []),
+  ['Gérer les IA', 'Ajouter, modifier ou retirer', () => reglages('ia')], ...(iaChoisie()?.commande && ['pret', 'charge'].includes(S.moteur.etat) ? [['Éteindre', 'Libère la RAM et la carte graphique', async () => { if ([...S.conv.values()].some(c => c.tour)) return dire('Arrête d’abord la demande en cours.'); if (!await appel('moteur_arreter', { ia: P.ia })) dire('L’IA reste chargée : un autre programme l’utilise.'); etatMoteur(); }]] : [])]);
+$('#variante').onclick = menuModele; $('#modele').onclick = e => !iaChoisie() ? reglages('ia') : S.moteur.etat === 'arrete' && iaChoisie().commande ? changerModele(P.ia) : menuModele(e);
 $('#mode').onclick = e => menu(e.currentTarget, Object.entries(MODES).map(([k, [n, d]]) => [n, d, () => { P.mode = k; garder(); choix(); const c = cur(); if (c.tour?.parti) appel('controler', { session: c.id, message: { type: 'control_request', request_id: crypto.randomUUID(), request: { subtype: 'set_permission_mode', mode: k } } }).catch(() => {}); }, P.mode === k]));
 $('#dossier').onclick = e => { const D = [...new Set([...S.liste.map(s => s.dossier).filter(d => d !== S.DISC), ...P.dossiers])].slice(0, 9); menu(e.currentTarget, [...D.map(d => [base(d), '', () => nouvelle(d), d === cur().dossier]), ...(D.length ? [null] : []), ['Choisir un autre dossier', '', choisirDossier]]); };
-$('#contexte').onclick = e => { const c = cur(), f = fenetre(c); menu(e.currentTarget, [[`${nb(c.ctx)} tokens sur ${nb(f)}`, c.ctx / f > .65 ? 'La conversation devient longue : une nouvelle session ira plus vite.' : 'Tout ce que Qwen garde en tête dans cette session.', () => {}], ['Repartir à neuf', 'Nouvelle session dans le même dossier', () => nouvelle(c.dossier)]]); };
+$('#contexte').onclick = e => { const c = cur(), f = fenetre(c); menu(e.currentTarget, [[`${nb(c.ctx)} tokens sur ${nb(f)}`, c.ctx / f > .65 ? 'La conversation devient longue : une nouvelle session ira plus vite.' : 'Tout ce que l’IA garde en tête dans cette session.', () => {}], ['Repartir à neuf', 'Nouvelle session dans le même dossier', () => nouvelle(c.dossier)]]); };
 
 // ---------- Paramètres ----------
-const PAGES = { general: ['Général', 'reglages', pageGeneral], tokens: ['Tokens', 'graphe', pageTokens], memoire: ['Mémoire', 'puce', pageMemoire], touches: ['Raccourcis', 'clavier', pageTouches] };
+// Ce que les pages de réglages, chacune dans son fichier, peuvent utiliser.
+const outils = { P, h, ico, md, appel, dire, garderVite, reglages: p => reglages(p), segments: (...a) => segments(...a), choisirIa: id => changerModele(id), actualiserIa: () => etatMoteur() };
+const PAGES = { general: ['Général', 'reglages', pageGeneral], ia: ['IA', 'eclair', e => pageIa(e, outils)], mcp: ['Connecteurs', 'prise', e => pageMcp(e, outils)], tokens: ['Tokens', 'graphe', pageTokens], memoire: ['Mémoire', 'puce', pageMemoire], maj: ['Mises à jour', 'bas', e => pageMaj(e, outils)], touches: ['Raccourcis', 'clavier', pageTouches] };
 let page = 'general';
 function reglages(p = page) {
   page = p; const d = $('#reglages'), corps = h('div.page');
@@ -411,7 +428,7 @@ async function pageTokens(e) {
   const jours = Array.from({ length: J }, (_, i) => { const d = new Date(auj); d.setDate(d.getDate() - (J - 1 - i)); return { d: d.getTime(), e: 0, l: 0, n: 0 }; }), D = new Map(); let E = 0, L = 0, K = 0;
   for (const [ts, ec, lu, ca, dos] of C) { E += ec || 0; L += lu || 0; K += ca || 0; const j = jours.find(x => x.d === jour(Date.parse(ts))); if (j) { j.e += ec || 0; j.l += lu || 0; j.n++; } const g = D.get(dos) || D.set(dos, { e: 0, l: 0, n: 0 }).get(dos); g.e += ec || 0; g.l += lu || 0; g.n++; }
   const mm = M.filter(m => m.gen > 0), vm = mm.reduce((a, m) => a + (m.mes ?? m.ecrits), 0) / (mm.reduce((a, m) => a + m.gen, 0) / 1000), max = Math.max(...jours.map(j => j.e), 1), pas = 10 ** Math.floor(Math.log10(max)), haut = Math.ceil(max / pas) * pas, fd = (t, o = { day: 'numeric', month: 'short' }) => new Date(t).toLocaleDateString('fr-FR', o);
-  e.append(h('p', { text: 'Tout ce que Qwen a lu et écrit sur ce PC, dans l’app et dans le terminal. Rien n’est facturé.' }),
+  e.append(h('p', { text: 'Tout ce que tes IA ont lu et écrit avec Qwen Code, dans l’app et dans le terminal.' }),
     h('div.chiffres', {}, h('div', {}, h('small', { text: 'Tokens écrits, au total' }), h('b', { text: nb(E), title: nb(E) })), h('div', {}, h('small', { text: 'Tokens lus' }), h('b', { text: court(L), title: nb(L) }), h('small', { text: `${Math.round(K / (L || 1) * 100)} % déjà en mémoire` })), h('div', {}, h('small', { text: 'Vitesse moyenne' }), h('b', { text: mm.length ? vit(vm) + ' t/s' : '—' }), h('small', { text: mm.length ? 'dans cette app' : 'après ton premier message' }))),
     h('h3', { text: `Tokens écrits par jour, ${J} derniers jours` }));
   const g = h('div.graphe', { role: 'group', 'aria-label': 'Tokens écrits par jour' }); for (const j of jours) { const b = h('button', { 'aria-label': `${fd(j.d)} : ${nb(j.e)} tokens écrits` }, h('i', { style: `height:${j.e ? Math.max(2, j.e / haut * 100) : 0}%` })); survol(b, () => [h('b', { text: nb(j.e) + ' tokens écrits' }), `${fd(j.d, { weekday: 'long', day: 'numeric', month: 'long' })} · ${nb(j.n)} appels`]); g.append(b); }
@@ -427,7 +444,7 @@ async function pageMemoire(e) {
     await new Promise(r => setTimeout(r, 3000));
   }
 }
-function pageTouches(e) { e.append(h('div.touches', {}, [['Entrée', 'Envoyer, même pendant que Qwen travaille'], ['Maj + Entrée', 'Aller à la ligne'], ['Échap', 'Arrêter la réponse en cours'], ['Ctrl + N', 'Nouvelle session'], ['Ctrl + K', 'Rechercher une discussion'], ['Ctrl + B', 'Afficher ou masquer les discussions'], ['Ctrl + J', 'Afficher ou masquer les détails'], ['Ctrl + V', 'Coller une image copiée'], ['Ctrl + ,', 'Ouvrir les paramètres']].flatMap(([k, t]) => [h('span', {}, h('kbd', { text: k })), h('span', { text: t })]))); }
+function pageTouches(e) { e.append(h('div.touches', {}, [['Entrée', 'Envoyer, même pendant que l’IA travaille'], ['Maj + Entrée', 'Aller à la ligne'], ['Échap', 'Arrêter la réponse en cours'], ['Ctrl + N', 'Nouvelle session'], ['Ctrl + K', 'Rechercher une discussion'], ['Ctrl + B', 'Afficher ou masquer les discussions'], ['Ctrl + J', 'Afficher ou masquer les détails'], ['Ctrl + V', 'Coller une image copiée'], ['Ctrl + ,', 'Ouvrir les paramètres']].flatMap(([k, t]) => [h('span', {}, h('kbd', { text: k })), h('span', { text: t })]))); }
 
 // ---------- Événements ----------
 document.querySelectorAll('[data-i]').forEach(e => e.insertAdjacentHTML('afterbegin', ico(e.dataset.i)));
@@ -462,3 +479,4 @@ $('#reglages').onclick = e => { if (e.target === $('#reglages')) $('#reglages').
 // ---------- Démarrage ----------
 const [etat, disc] = await Promise.all([appel('etat_lire'), appel('dossier_discussions')]); Object.assign(P, etat); S.DISC = disc; apparence(); dessinerModele();
 await actualiser(); nouvelle(); etatMoteur(); setInterval(() => { if (!document.hidden && S.moteur.etat !== 'charge') etatMoteur(); }, 10000); T.core.invoke('pret'); addEventListener('focus', actualiser);
+const annoncer = () => chercherMaj(outils).then(m => { const b = $('#maj'); b.hidden = !m?.disponible; }).catch(() => {}); setTimeout(annoncer, 4000); setInterval(annoncer, 216e5); $('#maj').onclick = () => reglages('maj');

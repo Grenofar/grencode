@@ -50,6 +50,12 @@ pub fn valider(p: &Value) -> Result<(), String> {
         return Err("contexte doit être entre 2048 et 2000000".into());
     }
 
+    // champs facultatifs
+    if p.get("commande").is_some_and(|c| !c.is_string()) { return Err("commande doit être un texte".into()); }
+    if let Some(v) = p.get("verrou") {
+        let bon = v.as_str().is_some_and(|v| (1..=40).contains(&v.len()) && !v.contains("..") && v.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-.".contains(c)));
+        if !bon { return Err("verrou ne contient que des minuscules, chiffres, tirets et points".into()); }
+    }
     Ok(())
 }
 
@@ -124,6 +130,7 @@ pub fn cle_ecrire(id: String, cle: String) -> Result<(), String> {
     let mut donnees: Value = fs::read_to_string(&chemin_cles)
         .ok()
         .and_then(|c| serde_json::from_str::<Value>(&c).ok())
+        .filter(Value::is_object)
         .unwrap_or_else(|| json!({}));
 
     if cle.is_empty() {
@@ -153,6 +160,40 @@ pub fn preparer(p: &Value) -> Result<PathBuf, String> {
     fs::write(&chemin, serde_json::to_string(&contenu).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     Ok(chemin)
+}
+
+/// Ce que répond le serveur d'une IA.
+#[derive(Debug, PartialEq)]
+pub enum Reponse { Prete, Charge, CleRefusee, Absente }
+
+/// Demande la liste des modèles : c'est le seul appel que tous les serveurs compatibles OpenAI acceptent.
+pub fn interroger(p: &Value) -> (Reponse, Vec<String>) {
+    let url = format!("{}/models", p["url"].as_str().unwrap_or("").trim_end_matches('/'));
+    let mut r = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(2)).build().get(&url);
+    if let Some(cle) = p["id"].as_str().and_then(lire_cle) {
+        r = r.set("Authorization", &format!("Bearer {cle}"));
+    }
+    match r.call() {
+        Ok(x) => (Reponse::Prete, x.into_json::<Value>().map(|v| modeles_de(&v)).unwrap_or_default()),
+        Err(ureq::Error::Status(503, _)) => (Reponse::Charge, vec![]),
+        Err(ureq::Error::Status(401 | 403, _)) => (Reponse::CleRefusee, vec![]),
+        Err(_) => (Reponse::Absente, vec![]),
+    }
+}
+
+/// Cherche les serveurs d'IA connus déjà lancés sur ce PC.
+#[tauri::command(async)]
+pub fn ia_detecter() -> Vec<Value> {
+    let fils: Vec<_> = [("llama.cpp", 8080), ("Ollama", 11434), ("LM Studio", 1234), ("vLLM", 8000)].into_iter().map(|(nom, port)| {
+        std::thread::spawn(move || {
+            let url = format!("http://127.0.0.1:{port}/v1");
+            match interroger(&json!({"url": url})) {
+                (Reponse::Prete, m) if !m.is_empty() => Some(json!({"nom": nom, "url": url, "modeles": m})),
+                _ => None,
+            }
+        })
+    }).collect();
+    fils.into_iter().filter_map(|f| f.join().ok().flatten()).collect()
 }
 
 #[cfg(test)]

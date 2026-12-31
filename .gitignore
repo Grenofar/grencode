@@ -1,3 +1,5 @@
 target/
 gen/
 .qwen/
+sortie/
+sortie-notes.md
