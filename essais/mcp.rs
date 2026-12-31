@@ -67,3 +67,9 @@ fn activer_couper_et_retirer() {
     assert!(retirer(r.clone(), "inconnu").is_err());
     assert!(activer(r, "inconnu", false).is_err());
 }
+
+#[test]
+fn un_guillemet_dans_l_autre_reste_du_texte() {
+    let r = ajouter(json!({}), "x", &json!({"type": "commande", "commande": r#"outil '{"a": 1}' "l'app" --vide "" fin"#})).unwrap();
+    assert_eq!(r["mcpServers"]["x"]["args"], json!([r#"{"a": 1}"#, "l'app", "--vide", "", "fin"]));
+}
