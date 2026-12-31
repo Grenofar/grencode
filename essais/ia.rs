@@ -17,7 +17,7 @@ fn un_bon_profil_est_accepte() {
 #[test]
 fn les_mauvais_profils_sont_refuses() {
     for (cle, val) in [("id", json!("")), ("id", json!("../x")), ("id", json!("a b")), ("nom", json!("  ")), ("modele", json!("")),
-        ("url", json!("ftp://x/v1")), ("url", json!("127.0.0.1:11434")), ("url", json!("http://")), ("contexte", json!(100)), ("contexte", json!("beaucoup"))] {
+        ("url", json!("ftp://x/v1")), ("url", json!("127.0.0.1:11434")), ("url", json!("http://")), ("url", json!("http:///v1")), ("url", json!("http://:8080/v1")), ("contexte", json!(100)), ("contexte", json!("beaucoup"))] {
         let mut p = profil();
         p[cle] = val.clone();
         assert!(valider(&p).is_err(), "{cle} = {val} devrait être refusé");
