@@ -1,4 +1,4 @@
-// GrenStudio : une interface pour Qwen Code et le modèle local.
+// GrenCode : une interface pour Qwen Code et le modèle local.
 // Qwen Code (Node) n'est lancé que pendant une demande, puis fermé après un court repos.
 mod discussions;
 mod moteur;
@@ -18,9 +18,13 @@ pub fn maison() -> PathBuf {
     PathBuf::from(std::env::var("HOME").expect("HOME absent"))
 }
 pub fn donnees() -> PathBuf {
-    let d = maison().join(".local/share/grenstudio");
-    let _ = fs::create_dir_all(&d);
-    d
+    let nouveau = maison().join(".local/share/grencode");
+    let ancien = maison().join(".local/share/grenstudio");
+    if !nouveau.exists() && ancien.exists() {
+        let _ = fs::rename(&ancien, &nouveau);
+    }
+    let _ = fs::create_dir_all(&nouveau);
+    nouveau
 }
 
 #[tauri::command]
@@ -77,7 +81,7 @@ fn ouvrir_instructions(dossier: String) -> Result<(), String> {
 #[tauri::command]
 fn pret(fenetre: tauri::WebviewWindow) {
     #[cfg(feature = "essai")]
-    if let Ok(f) = std::env::var("GRENSTUDIO_ESSAI") {
+    if let Ok(f) = std::env::var("GRENCODE_ESSAI") {
         let _ = fenetre.eval(fs::read_to_string(f).unwrap_or_default());
         return;
     }

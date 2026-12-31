@@ -1,4 +1,4 @@
-# GrenStudio
+# GrenCode
 
 Une interface de bureau pour **Qwen Code** et un modèle **local**. Rust et Tauri 2, sans framework web.
 

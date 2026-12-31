@@ -46,13 +46,13 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
         m.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let mut c = crate::commande(std::env::var("GRENSTUDIO_QWEN").map(Into::into).unwrap_or(m.join(".local/node/bin/qwen")));
+    let mut c = crate::commande(std::env::var("GRENCODE_QWEN").map(Into::into).unwrap_or(m.join(".local/node/bin/qwen")));
     c.args(["--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
         .args(["--approval-mode", mode, "--channel", "desktop"])
         .args(["-m", if images { "qwen3.6-35b-local-vision" } else { "qwen3.6-35b-local" }])
         .arg("--include-directories").arg(crate::donnees().join("images"))
         .args([if reprise { "--resume" } else { "--session-id" }, id]);
-    if let Ok(u) = std::env::var("GRENSTUDIO_API") {
+    if let Ok(u) = std::env::var("GRENCODE_API") {
         c.args(["--auth-type", "openai", "--openai-base-url", &u]);
     }
     let _ = std::fs::create_dir_all(crate::donnees().join("images"));

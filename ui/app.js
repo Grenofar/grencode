@@ -423,7 +423,7 @@ async function pageMemoire(e) {
   const z = e.appendChild(h('div', { text: 'Mesure en cours…' }));
   while (e.isConnected && $('#reglages').open) {
     const m = await appel('memoire').catch(x => (z.textContent = String(x), null)); if (!m) return; const l = (n, d, v) => h('div.reglage', {}, h('div', {}, n, h('small', { text: d })), h('b', { text: v })), j = (n, u, t) => h('div', { style: 'margin:0 0 18px' }, h('div', { style: 'display:flex;justify-content:space-between' }, h('span', { text: n }), h('span', { text: `${mo(u)} sur ${mo(t)}` })), h('div.jauge', {}, h('i', { style: `width:${u / t * 100}%` })));
-    z.replaceChildren(j('RAM du PC', m.total - m.libre, m.total), m.gpu?.length === 2 ? j('Carte graphique', ...m.gpu) : '', l('GrenStudio', 'L’app et sa fenêtre', mo(m.app)), l('Qwen Code', m.node ? 'Se ferme 45 secondes après la dernière demande' : 'Au repos : fermé, il ne prend rien', mo(m.node)), l('Modèle', 'Surtout du cache disque, que le PC peut reprendre', mo(m.modele)));
+    z.replaceChildren(j('RAM du PC', m.total - m.libre, m.total), m.gpu?.length === 2 ? j('Carte graphique', ...m.gpu) : '', l('GrenCode', 'L\u2019app et sa fenêtre', mo(m.app)), l('Qwen Code', m.node ? 'Se ferme 45 secondes après la dernière demande' : 'Au repos : fermé, il ne prend rien', mo(m.node)), l('Modèle', 'Surtout du cache disque, que le PC peut reprendre', mo(m.modele)));
     await new Promise(r => setTimeout(r, 3000));
   }
 }

@@ -25,4 +25,5 @@ App de bureau Linux (Rust + Tauri 2) qui donne une interface à Qwen Code et aux
 - Code et commentaires en français, sans accents dans les noms de fonctions et de variables.
 - Une commande Tauri : `#[tauri::command]`, puis son nom dans `generate_handler!` de `main.rs`. Côté interface : `await appel('nom', { argument })`.
 - Dans l'interface, crée les éléments avec `h('balise.classe', { attributs }, enfants)`. Jamais `innerHTML` avec un texte qui vient d'ailleurs.
+- **Apostrophe dans un texte JavaScript** : écris `\u2019`, par exemple `'L\u2019app'`. Une apostrophe droite ferme la chaîne et casse toute l'app. En Rust, dans une chaîne entre guillemets doubles, `'` ne pose pas de problème.
 - Ne touche pas à Git : c'est Claude qui relit et enregistre. Ne lance pas l'app.
