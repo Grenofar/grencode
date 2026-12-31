@@ -4,6 +4,8 @@ mod discussions;
 mod moteur;
 mod qwen;
 mod ia;
+#[allow(dead_code)]
+mod mcp;
 
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, process::Command};
