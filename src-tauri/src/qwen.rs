@@ -15,7 +15,7 @@ struct Proc {
     entree: Option<ChildStdin>,
     occupe: bool,
     dernier: Instant,
-    reglages: (String, bool),
+    reglages: (String, String),
 }
 #[derive(Default)]
 pub struct Sessions(Mutex<HashMap<String, Proc>>);
@@ -30,7 +30,7 @@ fn uuid_valide(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, images: bool) -> Result<Proc, String> {
+fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, ia: &str) -> Result<Proc, String> {
     if !uuid_valide(id) {
         return Err("Identifiant de session invalide".into());
     }
@@ -40,6 +40,9 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
     if !std::path::Path::new(dossier).is_dir() {
         return Err(format!("Dossier introuvable : {dossier}"));
     }
+    let prof = crate::ia::trouver(ia)?;
+    let modele = prof["modele"].as_str().unwrap_or("qwen3.6-35b-local").to_string();
+    let chemin_reglages = crate::ia::preparer(&prof)?;
     let m = crate::maison();
     let chemin = format!(
         "{0}/.local/node/bin:{0}/.local/bin:{0}/.cargo/bin:{1}",
@@ -49,15 +52,15 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
     let mut c = crate::commande(std::env::var("GRENCODE_QWEN").map(Into::into).unwrap_or(m.join(".local/node/bin/qwen")));
     c.args(["--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
         .args(["--approval-mode", mode, "--channel", "desktop"])
-        .args(["-m", if images { "qwen3.6-35b-local-vision" } else { "qwen3.6-35b-local" }])
+        .args(["-m", &modele])
         .arg("--include-directories").arg(crate::donnees().join("images"))
         .args([if reprise { "--resume" } else { "--session-id" }, id]);
-    if let Ok(u) = std::env::var("GRENCODE_API") {
-        c.args(["--auth-type", "openai", "--openai-base-url", &u]);
-    }
+    let cle = crate::ia::lire_cle(ia).unwrap_or_else(|| "local".to_string());
     let _ = std::fs::create_dir_all(crate::donnees().join("images"));
     let mut enfant = c
         .env("PATH", chemin)
+        .env("QWEN_CODE_SYSTEM_SETTINGS_PATH", chemin_reglages.to_string_lossy().into_owned())
+        .env("GRENCODE_CLE", cle)
         .current_dir(dossier)
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .process_group(0)
@@ -107,7 +110,7 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
         let err: Vec<String> = fin_err.lock().unwrap().iter().cloned().collect();
         let _ = app.emit("qwen", json!({"session": id, "fin": true, "code": code, "erreur": err.join("\n")}));
     });
-    Ok(Proc { enfant, entree, occupe: false, dernier: Instant::now(), reglages: (mode.into(), images) })
+    Ok(Proc { enfant, entree, occupe: false, dernier: Instant::now(), reglages: (mode.into(), ia.to_string()) })
 }
 
 /// Ferme proprement un processus : fin d'entrée, puis arrêt du groupe s'il traîne.
@@ -123,9 +126,9 @@ fn fermer(mut p: Proc) {
 }
 
 #[tauri::command(async)]
-pub fn envoyer(app: AppHandle, s: State<Sessions>, session: String, dossier: String, texte: String, reprise: bool, mode: String, images: bool) -> Result<(), String> {
+pub fn envoyer(app: AppHandle, s: State<Sessions>, session: String, dossier: String, texte: String, reprise: bool, mode: String, ia: String) -> Result<(), String> {
     let mut m = s.0.lock().unwrap();
-    let reglages = (mode.clone(), images);
+    let reglages = (mode.clone(), ia.clone());
     if m.get(&session).is_some_and(|p| !p.occupe && p.reglages != reglages) {
         let p = m.remove(&session).unwrap();
         drop(m);
@@ -133,7 +136,7 @@ pub fn envoyer(app: AppHandle, s: State<Sessions>, session: String, dossier: Str
         m = s.0.lock().unwrap();
     }
     if !m.contains_key(&session) {
-        let mut p = lancer(&app, &session, &dossier, reprise, &mode, images)?;
+        let mut p = lancer(&app, &session, &dossier, reprise, &mode, &ia)?;
         ecrire(&mut p, &json!({"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}))?;
         m.insert(session.clone(), p);
     }

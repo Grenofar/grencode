@@ -3,7 +3,6 @@
 mod discussions;
 mod moteur;
 mod qwen;
-#[allow(dead_code)]
 mod ia;
 
 use serde_json::{json, Value};
@@ -137,7 +136,8 @@ fn main() {
             discussions::lister, discussions::lire, discussions::consommation,
             discussions::mesure_ajouter, discussions::mesures,
             moteur::moteur_etat, moteur::moteur_demarrer, moteur::moteur_arreter, moteur::memoire,
-            qwen::envoyer, qwen::controler
+            qwen::envoyer, qwen::controler,
+            ia::cle_ecrire
         ])
         .build(tauri::generate_context!())
         .expect("démarrage impossible");

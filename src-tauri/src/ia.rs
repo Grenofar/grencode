@@ -1,5 +1,7 @@
 //! Validation et configuration des profils d'IA compatibles OpenAI.
 use serde_json::{json, Value};
+use std::fs;
+use std::path::PathBuf;
 
 /// Valide un profil d'IA. Renvoie une phrase claire en français en cas d'erreur.
 pub fn valider(p: &Value) -> Result<(), String> {
@@ -22,12 +24,20 @@ pub fn valider(p: &Value) -> Result<(), String> {
         return Err("modele ne peut pas être vide".into());
     }
 
-    // url : http:// ou https:// suivi d'un nom de serveur
+    // url : http:// ou https:// suivi d'un nom de serveur non vide
     let url = p.get("url").and_then(|v| v.as_str()).ok_or("url manquante")?;
     let sans_protocole = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))
         .ok_or("url doit commencer par http:// ou https://")?;
-    if sans_protocole.is_empty() || !sans_protocole.contains('/') && !sans_protocole.contains(':') {
-        return Err("url doit contenir un nom de serveur et un chemin".into());
+    // Le nom de serveur : ce qui vient après http:// et avant le premier / ou :
+    let autorite = sans_protocole
+        .find('/')
+        .map(|i| &sans_protocole[..i])
+        .or_else(|| sans_protocole.find(':').map(|i| &sans_protocole[..i]))
+        .unwrap_or(sans_protocole);
+    // Le nom de serveur est la partie avant le : (port), s'il y en a un
+    let nom_serveur = autorite.split(':').next().unwrap_or(autorite);
+    if nom_serveur.is_empty() {
+        return Err("url doit contenir un nom de serveur".into());
     }
 
     // contexte : entier entre 2048 et 2000000
@@ -80,6 +90,69 @@ pub fn modeles_de(reponse: &Value) -> Vec<String> {
             .map(String::from)
             .collect())
         .unwrap_or_default()
+}
+
+/// Cherche un profil par son id dans etat.json.
+pub fn trouver(id: &str) -> Result<Value, String> {
+    let etat = crate::etat_lire();
+    for prof in etat.get("ias").and_then(|v| v.as_array()).into_iter().flatten() {
+        if prof.get("id").and_then(|v| v.as_str()) == Some(id) {
+            valider(prof)?;
+            return Ok(prof.clone());
+        }
+    }
+    Err("IA introuvable : choisis-en une dans les paramètres.".into())
+}
+
+/// Lit la clé API stockée dans cles.json pour un id donné.
+pub fn lire_cle(id: &str) -> Option<String> {
+    fs::read_to_string(crate::donnees().join("cles.json"))
+        .ok()
+        .and_then(|c| serde_json::from_str::<Value>(&c).ok())
+        .and_then(|v| v.get(id).and_then(|k| k.as_str().map(String::from)))
+}
+
+/// Écrit une clé API dans cles.json (atomique, droits 0o600).
+#[tauri::command]
+pub fn cle_ecrire(id: String, cle: String) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let chemin_cles = crate::donnees().join("cles.json");
+    let chemin_tmp = chemin_cles.with_extension("json.tmp");
+
+    let mut donnees: Value = fs::read_to_string(&chemin_cles)
+        .ok()
+        .and_then(|c| serde_json::from_str::<Value>(&c).ok())
+        .unwrap_or_else(|| json!({}));
+
+    if cle.is_empty() {
+        donnees.as_object_mut().unwrap().remove(&id);
+    } else {
+        donnees.as_object_mut().unwrap().insert(id.clone(), json!(cle));
+    }
+
+    let contenu = serde_json::to_string(&donnees).map_err(|e| e.to_string())?;
+    let mut fichier = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&chemin_tmp)
+        .map_err(|e| e.to_string())?;
+    fichier.write_all(contenu.as_bytes()).map_err(|e| e.to_string())?;
+    drop(fichier);
+    fs::rename(&chemin_tmp, &chemin_cles).map_err(|e| e.to_string())
+}
+
+/// Génère un fichier de réglages pour Qwen Code et renvoie son chemin.
+pub fn preparer(p: &Value) -> Result<PathBuf, String> {
+    let id = p.get("id").and_then(|v| v.as_str()).unwrap_or("default");
+    let contenu = reglages_qwen(p);
+    let chemin = crate::donnees().join(format!("qwen-{id}.json"));
+    fs::write(&chemin, serde_json::to_string(&contenu).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    Ok(chemin)
 }
 
 #[cfg(test)]
