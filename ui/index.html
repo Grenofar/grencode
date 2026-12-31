@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr" data-theme="sombre">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GrenStudio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="cote" aria-label="Sessions">
+  <div class="barre" data-tauri-drag-region>
+    <button id="general" class="icone" data-i="menu" title="Menu" aria-label="Menu"></button>
+    <button class="icone plier" data-i="panneau" title="Masquer les sessions (Ctrl+B)" aria-label="Masquer les sessions"></button>
+    <button id="avant" class="icone fin" data-i="gauche" title="Session précédente" aria-label="Session précédente"></button>
+    <button id="apres" class="icone fin" data-i="droite" title="Session suivante" aria-label="Session suivante"></button>
+    <span class="vide" data-tauri-drag-region></span>
+    <div class="bascule" role="tablist">
+      <button role="tab" data-vue="chat" data-i="bulles" title="Discussion" aria-label="Discussion"></button>
+      <button role="tab" data-vue="code" data-i="code" title="Code" aria-label="Code"></button>
+    </div>
+  </div>
+  <div class="haut">
+    <button id="nouveau" class="rang"></button>
+    <button id="ajouter" class="rang"></button>
+  </div>
+  <label class="recherche" hidden><span data-i="loupe"></span><input id="cherche" type="search" placeholder="Rechercher une session" aria-label="Rechercher une session" spellcheck="false"></label>
+  <nav id="liste"></nav>
+  <button id="modele" aria-haspopup="menu"></button>
+  <div class="bas">
+    <button class="rang" data-page="tokens" data-i="graphe">Tokens</button>
+    <button class="rang" data-page="memoire" data-i="puce">Mémoire</button>
+    <button class="rang" id="rechercher" data-i="loupe">Rechercher</button>
+    <button class="rang" data-page="general" data-i="reglages">Paramètres</button>
+  </div>
+</aside>
+<main>
+  <div class="barre" data-tauri-drag-region>
+    <button class="icone plier montrer" data-i="panneau" title="Afficher les sessions (Ctrl+B)" aria-label="Afficher les sessions"></button>
+    <div id="titre" data-tauri-drag-region></div>
+    <span class="vide" data-tauri-drag-region></span>
+    <button id="voir-details" class="icone" data-i="details" title="Détails de la session (Ctrl+J)" aria-label="Détails de la session"></button>
+    <div class="fenetre">
+      <button data-f="minimize" data-i="reduire" aria-label="Réduire"></button>
+      <button data-f="toggleMaximize" data-i="agrandir" aria-label="Agrandir"></button>
+      <button data-f="close" data-i="croix" aria-label="Fermer"></button>
+    </div>
+  </div>
+  <div id="corps">
+    <div id="centre">
+      <section id="fil" tabindex="-1"><div id="tours"></div></section>
+      <button id="bas" class="icone" data-i="bas" aria-label="Aller en bas" hidden></button>
+      <div id="zone">
+        <div id="attente"></div>
+        <form id="saisie">
+          <div id="pieces"></div>
+          <div class="champ">
+            <button type="button" id="joindre" class="icone" data-i="plus" title="Joindre un fichier ou une image" aria-label="Joindre un fichier ou une image"></button>
+            <textarea id="texte" rows="1" aria-label="Message"></textarea>
+            <button type="submit" id="envoyer" class="icone"></button>
+          </div>
+        </form>
+        <div class="infos">
+          <button id="dossier"></button>
+          <button id="mode" aria-haspopup="menu"></button>
+          <span class="vide"></span>
+          <button id="variante" aria-haspopup="menu"></button>
+          <button id="contexte" aria-haspopup="menu"></button>
+        </div>
+      </div>
+    </div>
+    <aside id="details" aria-label="Détails de la session"></aside>
+  </div>
+</main>
+<dialog id="reglages" aria-label="Paramètres"></dialog>
+<div id="menu" role="menu" hidden></div>
+<div id="bulle" role="tooltip" hidden></div>
+<div id="annonces" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
