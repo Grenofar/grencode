@@ -6,7 +6,8 @@ erreur() { echo "Erreur : $*" >&2; exit 1; }
 
 [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || erreur "GrenCode existe seulement pour Linux 64 bits (x86_64)."
 for c in curl sha256sum; do command -v "$c" >/dev/null || erreur "il manque le programme $c."; done
-PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null | grep -q 'libwebkit2gtk-4\.1\.so\.0' ||
+BIBLIOS=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null || true)
+[[ "$BIBLIOS" == *libwebkit2gtk-4.1.so.0* ]] ||
   erreur "il manque WebKitGTK 4.1. Sous Debian ou Ubuntu : sudo apt install libwebkit2gtk-4.1-0"
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

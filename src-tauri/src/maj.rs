@@ -24,12 +24,19 @@ fn hexa(s: &str, octets: usize) -> Option<Vec<u8>> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
 }
 
+fn adresse_permise(u: &str) -> bool {
+    // Version d'essai seulement : accepte un serveur de ce PC pour tester une mise à jour complète.
+    #[cfg(feature = "essai")]
+    if u.starts_with("http://127.0.0.1:") { return true; }
+    u.starts_with("https://github.com/Grenofar/grencode/releases/download/") && !u.contains("..")
+}
+
 /// Lit latest.json et refuse tout ce qui ne vient pas clairement du dépôt.
 pub fn lire_annonce(texte: &str) -> Result<Annonce, String> {
     let v: Value = serde_json::from_str(texte).map_err(|_| "L'annonce de mise à jour est illisible.")?;
     let t = |c: &str| v[c].as_str().unwrap_or("").to_string();
     let a = Annonce { version: t("version"), notes: t("notes"), url: t("url"), sha256: t("sha256"), taille: v["taille"].as_u64().unwrap_or(0), signature: hexa(&t("signature"), 64).unwrap_or_default() };
-    let bon = nombres(&a.version).is_some() && a.url.starts_with("https://github.com/Grenofar/grencode/releases/download/") && !a.url.contains("..")
+    let bon = nombres(&a.version).is_some() && adresse_permise(&a.url)
         && hexa(&a.sha256, 32).is_some() && (1..=100_000_000).contains(&a.taille) && a.signature.len() == 64;
     if bon { Ok(a) } else { Err("L'annonce de mise à jour est incomplète ou suspecte : elle est refusée.".into()) }
 }

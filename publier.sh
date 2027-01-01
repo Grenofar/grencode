@@ -18,11 +18,11 @@ printf 'grencode\n%s\n%s\n%s\n' "$V" "$S" "$N" > "$T/message"
 openssl pkeyutl -sign -inkey "$T/cle.pem" -rawin -in "$T/message" -out "$T/signature"
 awk -v v="## $V" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md | sed '/./,$!d' > sortie-notes.md
 [ -s sortie-notes.md ] || { echo "CHANGELOG.md n'a pas de partie « ## $V »" >&2; exit 1; }
-V="$V" S="$S" N="$N" SIG=$(od -An -tx1 -v "$T/signature" | tr -d ' \n') python3 - <<'P'
+BASE="${GRENCODE_DEPOT:-https://github.com/Grenofar/grencode/releases/download}" V="$V" S="$S" N="$N" SIG=$(od -An -tx1 -v "$T/signature" | tr -d ' \n') python3 - <<'P'
 import json, os
 e = os.environ
 json.dump({'version': e['V'], 'notes': open('sortie-notes.md', encoding='utf-8').read().strip(),
-           'url': f"https://github.com/Grenofar/grencode/releases/download/v{e['V']}/grencode-linux-x86_64",
+           'url': f"{e['BASE']}/v{e['V']}/grencode-linux-x86_64",
            'sha256': e['S'], 'taille': int(e['N']), 'signature': e['SIG']}, open('sortie/latest.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 P
 echo "Version $V prête : $(ls sortie | tr '\n' ' ')"
