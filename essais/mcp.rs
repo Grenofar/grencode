@@ -18,7 +18,7 @@ fn les_entetes_sont_gardes() {
 
 #[test]
 fn une_commande_est_decoupee_avec_ses_guillemets() {
-    let r = ajouter(json!({}), "fichiers", &json!({"type": "commande", "commande": "npx -y serveur \"/home/moi/Mes documents\" 'a b'", "env": {"CLE": "1"}})).unwrap();
+    let r = ajouter(json!({}), "fichiers", &json!({"type": "commande", "commande": "npx  -y serveur \"/home/moi/Mes documents\" 'a b'", "env": {"CLE": "1"}})).unwrap();
     let s = &r["mcpServers"]["fichiers"];
     assert_eq!(s["command"], "npx");
     assert_eq!(s["args"], json!(["-y", "serveur", "/home/moi/Mes documents", "a b"]));

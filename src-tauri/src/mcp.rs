@@ -1,34 +1,80 @@
 //! Gestion des connecteurs MCP : ajouter, retirer, activer/couper, lister.
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 
 fn decouper(texte: &str) -> Result<Vec<String>, String> {
     let mut mots = Vec::new();
     let mut en_cours = String::new();
-    let mut dans_quote = false;
+    let mut dans_quote: Option<char> = None;
+    let mut juste_fini_quote = false;
 
     for c in texte.chars() {
         match (c, dans_quote) {
-            (' ', false) => {
-                if !en_cours.is_empty() {
-                    mots.push(std::mem::take(&mut en_cours));
-                }
+            (' ', None) => {
+                mots.push(std::mem::take(&mut en_cours));
+                juste_fini_quote = false;
             }
-            ('"', false) => { dans_quote = true; }
-            ('\'', false) => { dans_quote = true; }
-            ('"', true) => { dans_quote = false; }
-            ('\'' , true) => { dans_quote = false; }
+            ('"', None) => {
+                dans_quote = Some('"');
+                juste_fini_quote = false;
+            }
+            ('\'' , None) => {
+                dans_quote = Some('\'');
+                juste_fini_quote = false;
+            }
+            ('"', Some('"')) => {
+                dans_quote = None;
+                juste_fini_quote = true;
+            }
+            ('\'' , Some('\'')) => {
+                dans_quote = None;
+                juste_fini_quote = true;
+            }
             _ => en_cours.push(c),
         }
     }
 
-    if dans_quote {
+    if dans_quote.is_some() {
         return Err("guillemet non fermé".into());
     }
-    if !en_cours.is_empty() {
+    if !en_cours.is_empty() || juste_fini_quote {
         mots.push(en_cours);
     }
     Ok(mots)
+}
+
+fn lire_reglages() -> Result<Value, String> {
+    let p = crate::maison().join(".qwen/settings.json");
+    let contenu = match fs::read_to_string(&p) {
+        Ok(v) => v,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
+        Err(e) => return Err(e.to_string()),
+    };
+    serde_json::from_str::<Value>(&contenu).map_err(|e| format!("JSON invalide : {}", e))
+}
+
+fn ecrire_reglages(r: &Value) -> Result<(), String> {
+    let p = crate::maison().join(".qwen/settings.json");
+    let sauve = crate::maison().join(".qwen/settings.json.avant-grencode");
+    if p.exists() && !sauve.exists() {
+        fs::copy(&p, &sauve).map_err(|e| e.to_string())?;
+    }
+    let tmp = crate::maison().join(".qwen/settings.json.grencode-tmp");
+    let dossier = tmp.parent().unwrap();
+    fs::create_dir_all(dossier).map_err(|e| e.to_string())?;
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)
+        .map_err(|e| e.to_string())?;
+    f.write_all(r.to_string().as_bytes()).map_err(|e| e.to_string())?;
+    f.flush().map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &p).map_err(|e| e.to_string())
 }
 
 pub fn ajouter(reglages: Value, nom: &str, config: &Value) -> Result<Value, String> {
@@ -184,6 +230,41 @@ pub fn lister(reglages: &Value) -> Vec<Value> {
         }));
     }
     resultat
+}
+
+#[tauri::command]
+pub fn mcp_lister() -> Result<Vec<Value>, String> {
+    let r = lire_reglages()?;
+    Ok(lister(&r))
+}
+
+#[tauri::command]
+pub fn mcp_ajouter(nom: String, serveur: Value) -> Result<(), String> {
+    let mut r = lire_reglages()?;
+    r = ajouter(r, &nom, &serveur)?;
+    ecrire_reglages(&r)
+}
+
+#[tauri::command]
+pub fn mcp_retirer(nom: String) -> Result<(), String> {
+    let mut r = lire_reglages()?;
+    let srv_obj = r["mcpServers"].as_object().ok_or("pas de mcpServers")?;
+    if !srv_obj.contains_key(nom.as_str()) {
+        return Err(format!("le connecteur « {nom} » est inconnu").into());
+    }
+    r = retirer(r, &nom)?;
+    ecrire_reglages(&r)
+}
+
+#[tauri::command]
+pub fn mcp_activer(nom: String, actif: bool) -> Result<(), String> {
+    let mut r = lire_reglages()?;
+    let srv_obj = r["mcpServers"].as_object().ok_or("pas de mcpServers")?;
+    if !srv_obj.contains_key(nom.as_str()) {
+        return Err(format!("le connecteur « {nom} » est inconnu").into());
+    }
+    r = activer(r, &nom, actif)?;
+    ecrire_reglages(&r)
 }
 
 #[cfg(test)]
