@@ -158,7 +158,7 @@ fn main() {
             discussions::mesure_ajouter, discussions::mesures,
             moteur::moteur_etat, moteur::moteur_demarrer, moteur::moteur_arreter, moteur::moteur_journal, moteur::memoire,
             qwen::envoyer, qwen::controler,
-            navigateur::nav_aller, navigateur::nav_action, navigateur::nav_placer, navigateur::nav_photo,
+            navigateur::nav_aller, navigateur::nav_action, navigateur::nav_placer, navigateur::nav_photo, navigateur::nav_accord,
             volet::modifications, volet::fichiers_lister, volet::fichier_lire, volet::serveurs,
             volet::terminal_ouvrir, volet::terminal_ecrire, volet::terminal_taille, volet::terminal_fermer,
             ia::cle_ecrire, ia::ia_detecter, ia::image_decrire,

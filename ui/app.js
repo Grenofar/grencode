@@ -248,8 +248,15 @@ function recevoir(c, d) {
   } else if (d.type === 'control_request' && d.request.subtype === 'can_use_tool') { const [nom, args] = deplier(d.request.tool_name, d.request.input); t.items.push({ k: 'accord', req: d.request_id, nom, args, entree: d.request.input }); t.etape = 'Attend ta réponse'; dessinerListe(); }
   else if (d.type === 'result') { if (d.is_error && !t.coupe && !t.relais) t.items.push({ k: 'erreur', t: d.error?.message || d.result || 'La demande a échoué.' }); finir(c); }
 }
+// Ouverture d'un site externe par l'IA : la demande vient de l'app, pas de Qwen Code.
+T.event.listen('navigateur-accord', ({ payload: p }) => {
+  const c = S.conv.get(p.session), t = c?.tour; if (!t) return void appel('nav_accord', { id: p.id, oui: false });
+  if (!t.items.some(i => i.nav && !i.fait && i.args.url === p.url)) { t.items.push({ k: 'accord', nav: p.id, nom: 'web_fetch', args: { url: p.url } }); t.etape = 'Attend ta réponse'; if (c.id !== S.id) dire('Ton IA attend ta réponse : ' + titreDe(c)); }
+  if (c.id === S.id) dessinerTour(t); dessinerListe();
+});
 async function repondre(c, i, ok, reponses) {
-  if (i.fait) return; i.choisi = reponses && Object.values(reponses).join(', '); i.fait = reponses ? 'Réponse envoyée' : ok ? 'Autorisé' : 'Refusé'; if (c.tour) c.tour.etape = 'Lecture';
+  if (i.fait) return;
+  if (i.nav) { i.fait = ok ? 'Autorisé' : 'Refusé'; appel('nav_accord', { id: i.nav, oui: ok }); if (c.tour) { c.tour.etape = 'Lecture'; dessinerTour(c.tour); } return dessinerListe(); } i.choisi = reponses && Object.values(reponses).join(', '); i.fait = reponses ? 'Réponse envoyée' : ok ? 'Autorisé' : 'Refusé'; if (c.tour) c.tour.etape = 'Lecture';
   const r = ok ? { behavior: 'allow', ...(reponses ? { updatedInput: { ...i.entree, answers: reponses } } : {}) } : { behavior: 'deny', message: 'Refusé par l’utilisateur.' };
   await appel('controler', { session: c.id, message: { type: 'control_response', response: { subtype: 'success', request_id: i.req, response: r } } }).catch(e => dire(String(e)));
   if (c.tour) dessinerTour(c.tour); dessinerListe();
@@ -309,7 +316,7 @@ function dessinItem(c, i) {
       Q.forEach((q, k) => { e.append(h('b', { text: q.question })); for (const o of q.options || []) { const on = () => (rep[k] || []).includes(o.label); const b = h('button.option', { type: 'button', 'aria-pressed': String(on()), onclick: () => { rep[k] = q.multiSelect ? on() ? rep[k].filter(x => x !== o.label) : [...rep[k] || [], o.label] : [o.label]; if (Q.length === 1 && !q.multiSelect) return repondre(c, i, true, { 0: o.label }); i.ver = (i.ver || 0) + 1; dessinerTour(c.tour); } }, o.label, o.description ? h('small', { text: o.description }) : null); e.append(b); } });
       e.append(h('div.boutons', {}, Q.length > 1 || Q[0]?.multiSelect ? h('button.bouton.fort', { text: 'Envoyer mes réponses', onclick: () => Q.every((_, k) => rep[k]?.length) ? repondre(c, i, true, Object.fromEntries(Object.entries(rep).map(([k, v]) => [k, v.join(', ')]))) : dire('Réponds à toutes les questions d’abord.') }) : null, h('button.bouton', { text: 'Passer', onclick: () => repondre(c, i, false) }))); return e;
     }
-    const e = h('div.accord', {}, h('b', { text: { run_shell_command: 'Lancer cette commande ?', write_file: `Écrire ${cible} ?`, edit: `Modifier ${cible} ?`, web_fetch: 'Ouvrir cette page ?', exit_plan_mode: 'Suivre ce plan ?' }[i.nom] || `Autoriser : ${quoi} ?` }));
+    const e = h('div.accord', {}, h('b', { text: { run_shell_command: 'Lancer cette commande ?', write_file: `Écrire ${cible} ?`, edit: `Modifier ${cible} ?`, web_fetch: i.nav ? 'Ouvrir ce site externe dans le navigateur ?' : 'Ouvrir cette page ?', exit_plan_mode: 'Suivre ce plan ?' }[i.nom] || `Autoriser : ${quoi} ?` }));
     if (i.nom === 'exit_plan_mode') e.append(h('div.md.bloc', { html: md(i.args.plan || '') })); else if (modif(i)) e.append(blocDiff(i.args)); else e.append(h('pre', { html: i.nom === 'run_shell_command' ? colorer(i.args.command || '', 'bash') : esc(i.args.url || JSON.stringify(i.args, null, 2)) }));
     e.append(h('div.boutons', {}, h('button.bouton.fort', { text: 'Autoriser', onclick: () => repondre(c, i, true) }), h('button.bouton', { text: 'Refuser', onclick: () => repondre(c, i, false) }))); return e;
   }

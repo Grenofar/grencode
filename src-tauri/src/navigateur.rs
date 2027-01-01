@@ -3,7 +3,7 @@
 use gtk::prelude::*;
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -23,7 +23,7 @@ thread_local! { static NAV: RefCell<Option<Nav>> = const { RefCell::new(None) };
 #[derive(Default, Clone)]
 struct Etat { url: String, titre: String, charge: bool, erreur: String, code: u32, dialogues: VecDeque<String> }
 #[derive(Default)]
-pub struct Navigateur { etat: Mutex<Etat>, ia: Mutex<Option<Instant>> }
+pub struct Navigateur { etat: Mutex<Etat>, ia: Mutex<Option<Instant>>, accords: Mutex<HashMap<u64, (String, mpsc::Sender<bool>)>>, permis: Mutex<HashSet<String>> }
 
 fn hote(url: &str) -> Option<String> {
     let r = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"))?;
@@ -172,7 +172,7 @@ fn outil(app: &AppHandle, appel: &str) -> Result<String, String> {
 }
 fn attendre(app: &AppHandle) {
     let debut = Instant::now(); std::thread::sleep(Duration::from_millis(350));
-    while debut.elapsed() < Duration::from_secs(12) && app.state::<Navigateur>().etat.lock().unwrap().charge { std::thread::sleep(Duration::from_millis(100)); }
+    while debut.elapsed() < Duration::from_secs(10) && app.state::<Navigateur>().etat.lock().unwrap().charge { std::thread::sleep(Duration::from_millis(100)); }
     std::thread::sleep(Duration::from_millis(250));
 }
 fn lire(app: &AppHandle) -> Result<String, String> {
@@ -207,7 +207,7 @@ pub fn nav_photo(app: AppHandle) -> Result<String, String> { crate::image_enregi
 fn definitions(images: bool) -> Value {
     let o = |nom: &str, d: &str, p: Value, r: Value| json!({"name": nom, "description": d, "inputSchema": {"type": "object", "properties": p, "required": r}});
     let mut l = vec![
-        o("ouvrir", "Ouvre une page web dans le navigateur intégré de GrenCode et renvoie son contenu. Pour un site du projet, lance d'abord son serveur en arrière-plan, puis ouvre par exemple http://127.0.0.1:8000.", json!({"url": {"type": "string"}}), json!(["url"])),
+        o("ouvrir", "Ouvre une page web dans le navigateur intégré de GrenCode et renvoie son contenu. Un site externe demande l'accord de la personne. Pour un site du projet, lance d'abord son serveur en arrière-plan, puis ouvre par exemple http://127.0.0.1:8000.", json!({"url": {"type": "string"}}), json!(["url"])),
         o("lire", "Relit la page ouverte : textes, erreurs, et éléments numérotés comme [3] bouton « Envoyer ».", json!({}), json!([])),
         o("cliquer", "Clique sur un élément par son numéro et renvoie la page après le clic. Seulement sur les sites de ce PC.", json!({"ref": {"type": "integer", "description": "numéro donné par lire"}}), json!(["ref"])),
         o("ecrire", "Remplit un champ ou choisit dans une liste. Seulement sur les sites de ce PC.", json!({"ref": {"type": "integer"}, "texte": {"type": "string"}, "entree": {"type": "boolean", "description": "appuie sur Entrée après"}}), json!(["ref", "texte"])),
@@ -219,7 +219,33 @@ fn definitions(images: bool) -> Value {
     json!(l)
 }
 
-fn lancer(app: &AppHandle, nom: &str, a: &Value) -> Result<Value, String> {
+/// Un site externe s'ouvre seulement avec l'accord de la personne, demandé une fois par site. En YOLO, tout est permis.
+fn demander_accord(app: &AppHandle, c: &Contexte, url: &str) -> Result<(), String> {
+    let n = app.state::<Navigateur>(); let h = hote(url).unwrap_or_default();
+    if c.mode == "yolo" || de_ce_pc(url) || n.permis.lock().unwrap().contains(&h) { return Ok(()); }
+    static SUITE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let id = SUITE.fetch_add(1, std::sync::atomic::Ordering::Relaxed); let (tx, rx) = mpsc::channel();
+    n.accords.lock().unwrap().insert(id, (h, tx));
+    let _ = app.emit("navigateur-accord", json!({"id": id, "session": c.session, "url": url}));
+    // Qwen Code coupe un outil après 30 secondes. Si la personne répond plus tard, son accord compte pour l'essai suivant.
+    match rx.recv_timeout(Duration::from_secs(25)) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("La personne a refusé d'ouvrir ce site. Continue sans lui.".into()),
+        Err(_) => Err("La demande est affichée, mais la personne n'a pas encore répondu. Avance sur le reste, puis réessaie d'ouvrir ce site. Si elle ne répond toujours pas, dis-lui pourquoi tu en as besoin.".into()),
+    }
+}
+#[tauri::command]
+pub fn nav_accord(app: AppHandle, id: u64, oui: bool) {
+    let n = app.state::<Navigateur>(); let mut l = n.accords.lock().unwrap(); let Some(h) = l.get(&id).map(|x| x.0.clone()) else { return };
+    if oui { n.permis.lock().unwrap().insert(h.clone()); }
+    // La réponse vaut pour toutes les demandes en attente du même site.
+    l.retain(|_, (x, t)| { if *x == h { let _ = t.send(oui); } *x != h });
+}
+
+/// D'où vient la demande d'un outil.
+pub struct Contexte { pub session: String, pub mode: String, pub images: bool }
+
+fn lancer(app: &AppHandle, c: &Contexte, nom: &str, a: &Value) -> Result<Value, String> {
     let texte = |t: String| Ok(json!([{"type": "text", "text": t}]));
     *app.state::<Navigateur>().ia.lock().unwrap() = Some(Instant::now());
     if matches!(nom, "cliquer" | "ecrire") {
@@ -228,7 +254,7 @@ fn lancer(app: &AppHandle, nom: &str, a: &Value) -> Result<Value, String> {
     }
     let suite = |fait: String| -> Result<Value, String> { attendre(app); annoncer(app, false); texte(format!("{fait}\n\n{}", lire(app)?)) };
     match nom {
-        "ouvrir" => { nav_aller(app.clone(), a["url"].as_str().unwrap_or("").into())?; annoncer(app, true); attendre(app); texte(lire(app)?) }
+        "ouvrir" => { let u = adresse(a["url"].as_str().unwrap_or(""))?; demander_accord(app, c, &u)?; *app.state::<Navigateur>().ia.lock().unwrap() = Some(Instant::now()); nav_aller(app.clone(), u)?; annoncer(app, true); attendre(app); texte(lire(app)?) }
         "lire" => texte(lire(app)?),
         "cliquer" => suite(outil(app, &format!("cliquer({})", a["ref"].as_u64().or_else(|| a["ref"].as_str()?.parse().ok()).ok_or("ref doit être un numéro")?))?),
         "ecrire" => suite(outil(app, &format!("ecrire({},{},{})", a["ref"].as_u64().or_else(|| a["ref"].as_str()?.parse().ok()).ok_or("ref doit être un numéro")?, json!(a["texte"].as_str().unwrap_or("")), a["entree"] == true))?),
@@ -241,11 +267,11 @@ fn lancer(app: &AppHandle, nom: &str, a: &Value) -> Result<Value, String> {
 }
 
 /// Répond à un message MCP de Qwen Code. Les notifications reçoivent une réponse vide, que son protocole attend.
-pub fn mcp(app: &AppHandle, m: &Value, images: bool) -> Value {
+pub fn mcp(app: &AppHandle, m: &Value, c: &Contexte) -> Value {
     let r = match m["method"].as_str().unwrap_or("") {
         "initialize" => json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "navigateur", "version": env!("CARGO_PKG_VERSION")}}),
-        "tools/list" => json!({"tools": definitions(images)}),
-        "tools/call" => match lancer(app, m["params"]["name"].as_str().unwrap_or(""), &m["params"]["arguments"]) {
+        "tools/list" => json!({"tools": definitions(c.images)}),
+        "tools/call" => match lancer(app, c, m["params"]["name"].as_str().unwrap_or(""), &m["params"]["arguments"]) {
             Ok(c) => json!({"content": c, "isError": false}), Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
         },
         _ => json!({}),

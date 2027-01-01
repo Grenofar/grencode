@@ -31,11 +31,11 @@ fn uuid_valide(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-fn repondre_mcp(app: AppHandle, session: String, v: Value, images: bool) {
+fn repondre_mcp(app: AppHandle, v: Value, c: crate::navigateur::Contexte) {
     std::thread::spawn(move || {
-        let r = crate::navigateur::mcp(&app, &v["request"]["message"], images);
+        let r = crate::navigateur::mcp(&app, &v["request"]["message"], &c);
         let rep = json!({"type":"control_response","response":{"subtype":"success","request_id":v["request_id"],"response":{"subtype":"mcp_message","mcp_response":r}}});
-        if let Some(p) = app.state::<Sessions>().0.lock().unwrap().get_mut(&session) { let _ = ecrire(p, &rep); }
+        if let Some(p) = app.state::<Sessions>().0.lock().unwrap().get_mut(&c.session) { let _ = ecrire(p, &rep); }
     });
 }
 
@@ -105,12 +105,13 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
     });
     let (tx, rx) = mpsc::channel::<String>();
     let (app_nav, id_nav, images) = (app.clone(), id.to_string(), prof["images"] == true);
+    let mode_nav = mode.to_string();
     std::thread::spawn(move || {
         for l in BufReader::new(sortie).lines().map_while(Result::ok) {
             if l.starts_with("{\"type\":\"system\"") { continue; }
             // Outils du navigateur intégré : l'app y répond elle-même.
             if l.starts_with("{\"type\":\"control_request\"") && l.contains("\"mcp_message\"") {
-                if let Ok(v) = serde_json::from_str::<Value>(&l) { repondre_mcp(app_nav.clone(), id_nav.clone(), v, images); continue; }
+                if let Ok(v) = serde_json::from_str::<Value>(&l) { repondre_mcp(app_nav.clone(), v, crate::navigateur::Contexte { session: id_nav.clone(), mode: mode_nav.clone(), images }); continue; }
             }
             if tx.send(l).is_err() { break; }
         }

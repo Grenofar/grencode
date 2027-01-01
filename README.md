@@ -49,7 +49,7 @@ Ta clé reste sur ton PC, dans un fichier lisible par toi seul. Avec un service 
 ## Le navigateur et l'IA
 Demande par exemple : « lance le site, ouvre-le et teste tous les boutons ». L'IA voit la page sous forme de texte : boutons numérotés, champs, erreurs JavaScript, images cassées, éléments cachés par un autre.
 
-- Elle **clique et écrit seulement sur les sites de ton PC** (`localhost`). Ailleurs, elle peut lire, pas agir.
+- Elle **clique et écrit seulement sur les sites de ton PC** (`localhost`). Ailleurs, elle demande ton accord pour ouvrir (sauf en mode YOLO), puis peut lire, pas agir.
 - Rien n'est gardé : ni cookies, ni historique.
 - L'appareil photo joint une image de la page à ton message.
 
