@@ -5,55 +5,37 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 
+/// Découpe une commande en mots, comme un terminal. Un guillemet ne se ferme qu'avec le même.
 fn decouper(texte: &str) -> Result<Vec<String>, String> {
     let mut mots = Vec::new();
-    let mut en_cours = String::new();
-    let mut dans_quote: Option<char> = None;
-    let mut juste_fini_quote = false;
-
+    let mut mot: Option<String> = None; // None : entre deux mots. Some("") : mot vide entre guillemets.
+    let mut ouvert: Option<char> = None;
     for c in texte.chars() {
-        match (c, dans_quote) {
-            (' ', None) => {
-                mots.push(std::mem::take(&mut en_cours));
-                juste_fini_quote = false;
-            }
-            ('"', None) => {
-                dans_quote = Some('"');
-                juste_fini_quote = false;
-            }
-            ('\'' , None) => {
-                dans_quote = Some('\'');
-                juste_fini_quote = false;
-            }
-            ('"', Some('"')) => {
-                dans_quote = None;
-                juste_fini_quote = true;
-            }
-            ('\'' , Some('\'')) => {
-                dans_quote = None;
-                juste_fini_quote = true;
-            }
-            _ => en_cours.push(c),
+        match (c, ouvert) {
+            (c, Some(o)) if c == o => ouvert = None,
+            (c, Some(_)) => mot.get_or_insert_with(String::new).push(c),
+            ('"' | '\'', None) => { ouvert = Some(c); mot.get_or_insert_with(String::new); }
+            (c, None) if c.is_whitespace() => mots.extend(mot.take()),
+            (c, None) => mot.get_or_insert_with(String::new).push(c),
         }
     }
-
-    if dans_quote.is_some() {
+    if ouvert.is_some() {
         return Err("guillemet non fermé".into());
     }
-    if !en_cours.is_empty() || juste_fini_quote {
-        mots.push(en_cours);
-    }
+    mots.extend(mot);
     Ok(mots)
 }
 
 fn lire_reglages() -> Result<Value, String> {
-    let p = crate::maison().join(".qwen/settings.json");
-    let contenu = match fs::read_to_string(&p) {
+    let contenu = match fs::read_to_string(crate::maison().join(".qwen/settings.json")) {
         Ok(v) => v,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
         Err(e) => return Err(e.to_string()),
     };
-    serde_json::from_str::<Value>(&contenu).map_err(|e| format!("JSON invalide : {}", e))
+    match serde_json::from_str::<Value>(&contenu) {
+        Ok(v) if v.is_object() => Ok(v),
+        _ => Err("Le fichier ~/.qwen/settings.json est abîmé. Corrige-le d'abord : rien n'a été modifié.".into()),
+    }
 }
 
 fn ecrire_reglages(r: &Value) -> Result<(), String> {
@@ -72,7 +54,7 @@ fn ecrire_reglages(r: &Value) -> Result<(), String> {
         .mode(0o600)
         .open(&tmp)
         .map_err(|e| e.to_string())?;
-    f.write_all(r.to_string().as_bytes()).map_err(|e| e.to_string())?;
+    f.write_all(serde_json::to_string_pretty(r).map_err(|e| e.to_string())?.as_bytes()).map_err(|e| e.to_string())?;
     f.flush().map_err(|e| e.to_string())?;
     fs::rename(&tmp, &p).map_err(|e| e.to_string())
 }
