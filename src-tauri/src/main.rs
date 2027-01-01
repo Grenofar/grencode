@@ -4,6 +4,7 @@ mod discussions;
 mod moteur;
 mod qwen;
 mod ia;
+mod maj;
 mod mcp;
 
 use serde_json::{json, Value};
@@ -152,6 +153,7 @@ fn main() {
             moteur::moteur_etat, moteur::moteur_demarrer, moteur::moteur_arreter, moteur::moteur_journal, moteur::memoire,
             qwen::envoyer, qwen::controler,
             ia::cle_ecrire, ia::ia_detecter,
+            maj::maj_chercher, maj::maj_installer, maj::maj_redemarrer,
             mcp::mcp_lister, mcp::mcp_ajouter, mcp::mcp_retirer, mcp::mcp_activer
         ])
         .build(tauri::generate_context!())

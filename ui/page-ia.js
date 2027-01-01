@@ -1,6 +1,6 @@
 export function identifiant(nom, pris) {
-  let id = nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+$/, '');
-  if (!id) return 'ia';
+  let id = nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!id) id = 'ia';
   if (id.length > 40) id = id.slice(0, 40).replace(/-+$/, '');
   if (pris.includes(id)) {
     for (let n = 2; n < 100; n++) {
@@ -17,46 +17,47 @@ export function identifiant(nom, pris) {
 
 export function pageIa(e, { P, h, appel, dire, garderVite, reglages, choisirIa, actualiserIa }) {
   const racine = h('div');
-  racine.append(h('p', { html: 'Choisis l\u2019IA qui travaille pour toi. Toutes celles compatibles avec l\u2019API OpenAI marchent : Ollama, LM Studio, llama.cpp ou un service en ligne.' }));
+  racine.append(h('p', { text: 'Choisis l\u2019IA qui travaille pour toi. Toutes celles compatibles avec l\u2019API OpenAI marchent : Ollama, LM Studio, llama.cpp ou un service en ligne.' }));
 
   // ---------- Liste des profils ----------
   const liste = h('div');
   function dessinerListe() {
     liste.replaceChildren();
-    const pris = P.ias.map(p => p.id);
     for (const p of P.ias) {
       const actif = P.ia === p.id;
-      const choix = actif ? h('span.bouton', { text: 'Choisie', disabled: '' }) : h('button.bouton', { text: 'Choisir', onclick: async () => { choisirIa(p.id); await garderVite(); dessinerListe(); } });
+      const choix = actif ? h('span', { text: 'Choisie', style: 'align-self:center;color:var(--texte-2);padding:0 8px' }) : h('button.bouton', { text: 'Choisir', onclick: async () => { await choisirIa(p.id); dessinerListe(); } });
       const modif = h('button.bouton', { text: 'Modifier', onclick: () => afficherFormulaire(p) });
       const retirer = h('button.bouton', { text: 'Retirer', onclick: async () => {
         await appel('cle_ecrire', { id: p.id, cle: '' });
         P.ias = P.ias.filter(x => x.id !== p.id);
         if (P.ia === p.id) P.ia = null;
         await garderVite();
+        actualiserIa();
         dessinerListe();
       }});
       liste.append(h('div.reglage', {},
         h('div', {},
-          h('b', { text: p.nom }),
+          p.nom,
           h('small', { text: `${p.modele} · ${p.url}` })
         ),
         h('div', { style: 'display:flex;gap:6px;flex-shrink:0' }, choix, modif, retirer)
       ));
     }
   }
+  dessinerListe();
   racine.append(liste);
+  e.append(racine);
 
   // ---------- Boutons d'action ----------
   const actions = h('div', { style: 'display:flex;gap:8px;margin-top:14px' });
-  let enCours = false;
 
-  const chercher = h('button.bouton', { text: 'Chercher sur ce PC', disabled: '', onclick: async () => {
-    enCours = true; chercher.disabled = true; chercher.text = 'Recherche…';
+  const chercher = h('button.bouton', { text: 'Chercher sur ce PC', onclick: async () => {
+    chercher.disabled = true; chercher.textContent = 'Recherche…';
     try {
       const resultats = await appel('ia_detecter');
       afficherResultats(resultats);
     } catch (e) { dire(String(e)); }
-    enCours = false; chercher.disabled = false; chercher.text = 'Chercher sur ce PC';
+    chercher.disabled = false; chercher.textContent = 'Chercher sur ce PC';
   }});
 
   const ajouter = h('button.bouton', { text: 'Ajouter une IA', onclick: () => afficherFormulaire(null) });
@@ -76,11 +77,11 @@ export function pageIa(e, { P, h, appel, dire, garderVite, reglages, choisirIa, 
     for (const { nom, url, modeles } of listeModels) {
       for (const modele of modeles) {
         const ajout = h('button.bouton', { text: 'Ajouter', onclick: () => {
-          afficherFormulaire({ nom, url, modele });
+          afficherFormulaire({ nom, url, modele }, true);
           if (conteneurResultats) conteneurResultats.remove();
         }});
         conteneurResultats.append(h('div.reglage', {},
-          h('div', {}, h('b', { text: `${nom} — ${modele}` })),
+          h('div', {}, modele, h('small', { text: nom })),
           ajout
         ));
       }
@@ -94,10 +95,11 @@ export function pageIa(e, { P, h, appel, dire, garderVite, reglages, choisirIa, 
     if (formulaire) { formulaire.remove(); formulaire = null; }
   }
 
-  function afficherFormulaire(profil) {
+  // neuf : profil trouvé par la recherche, pas encore enregistré
+  function afficherFormulaire(profil, neuf = !profil) {
     effacerFormulaire();
-    const v = profil || { nom: '', url: '', modele: '', contexte: 32768, images: false, commande: '' };
-    const enEdit = !!profil;
+    const v = { nom: '', url: '', modele: '', contexte: 32768, images: false, commande: '', ...profil };
+    const enEdit = !neuf;
     const form = h('form.formulaire', { onsubmit: e => { e.preventDefault(); enregistrer(v, enEdit); }});
 
     // Nom
@@ -121,25 +123,27 @@ export function pageIa(e, { P, h, appel, dire, garderVite, reglages, choisirIa, 
     form.append(boutons);
     racine.append(form);
     formulaire = form;
+    form.scrollIntoView({ block: 'nearest' });
+    form.querySelector('input').focus();
   }
 
-  function enregistrer(v, enEdit) {
+  async function enregistrer(v, enEdit) {
     // Lecture des champs
     const nom = document.getElementById('champ-nom').value.trim();
     const url = document.getElementById('champ-url').value.trim();
     const modele = document.getElementById('champ-modele').value.trim();
-    const contexte = parseInt(document.getElementById('champ-contexte').value) || 32768;
+    const contexte = Number(document.getElementById('champ-contexte').value);
     const images = document.getElementById('champ-images').checked;
     const cle = document.getElementById('champ-cle').value;
     const commande = document.getElementById('champ-commande').value.trim();
 
     // Validation
-    if (!/^https?:\/\//i.test(url)) { dire('L\'adresse doit commencer par http:// ou https://'); return; }
-    if (contexte < 2048 || contexte > 2000000) { dire('Le contexte doit être entre 2048 et 2 000 000 de tokens.'); return; }
+    if (!nom || !modele) { dire('Donne un nom et le modèle exact.'); return; }
+    if (!/^https?:\/\//i.test(url)) { dire('L\u2019adresse doit commencer par http:// ou https://'); return; }
+    if (!Number.isInteger(contexte) || contexte < 2048 || contexte > 2000000) { dire('Le contexte doit être entre 2 048 et 2 000 000 tokens.'); return; }
 
     const pris = P.ias.map(p => p.id);
-    let id = identifiant(nom, pris);
-    if (!id) id = 'ia';
+    const id = identifiant(nom, pris);
 
     if (enEdit) {
       // Modification : conserve l'existing profil, met à jour les champs
@@ -155,7 +159,7 @@ export function pageIa(e, { P, h, appel, dire, garderVite, reglages, choisirIa, 
       }
       // Clé : en modification, une clé laissée vide ne change rien
       if (cle) {
-        appel('cle_ecrire', { id: p.id, cle }).catch(e => dire('Clé non enregistrée : ' + e));
+        await appel('cle_ecrire', { id: v.id, cle }).catch(e => dire('Clé non enregistrée : ' + e));
       }
     } else {
       // Nouveau profil
@@ -164,17 +168,15 @@ export function pageIa(e, { P, h, appel, dire, garderVite, reglages, choisirIa, 
       P.ias.push(nouveau);
       // Clé pour nouveau profil
       if (cle) {
-        appel('cle_ecrire', { id, cle }).catch(e => dire('Clé non enregistrée : ' + e));
+        await appel('cle_ecrire', { id, cle }).catch(e => dire('Clé non enregistrée : ' + e));
       }
       // Si aucune IA n'était choisie, choisis celle-ci
-      if (!P.ia) { choisirIa(id); }
+      if (!P.ia) await choisirIa(id);
     }
 
-    // Si une IA était choisie (et qu'on modifie), actualiser
-    if (enEdit && P.ia) { actualiserIa(); }
-
     effacerFormulaire();
-    garderVite();
+    await garderVite();
+    actualiserIa();
     reglages('ia');
   }
 }

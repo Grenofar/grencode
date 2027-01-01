@@ -1,24 +1,74 @@
 # GrenCode
 
-Une interface de bureau pour **Qwen Code** et un modèle **local**. Rust et Tauri 2, sans framework web.
+Une interface de bureau **légère** pour coder avec une **IA locale**. Rust et Tauri, moins de 10 Mo sur le disque.
 
-## Ce qu'elle fait
+**Inspiré de Claude Code**, pour les IA qui tournent chez toi. Projet indépendant, sans lien avec Anthropic ni avec Alibaba. Le moteur est [Qwen Code](https://github.com/QwenLM/qwen-code) ; GrenCode lui donne une interface et le branche sur l'IA de ton choix.
+
+![GrenCode, avec des données d'exemple](docs/capture.png)
+
+## Ce que ça fait
 - Range les sessions **par dossier** et relit celles faites dans le terminal.
 - Suit le **contexte**, les **tokens par seconde** et le **temps** de chaque demande.
-- Regroupe les étapes de Qwen, montre les modifications, demande l'autorisation avant d'agir.
-- Prend un message **pendant le travail** : il est transmis dès la fin de l'action en cours.
-- Démarre le modèle au premier message et l'arrête à la fermeture.
+- Montre chaque modification et **demande ton accord** avant d'agir, selon le mode choisi.
+- Prend tes messages **pendant le travail** : ils sont transmis dès la fin de l'action en cours.
+- Branche des **connecteurs MCP** : recherche, navigateur, base de données.
+- Se met à jour **toute seule**, avec des versions signées.
 
-## Pourquoi c'est léger
-- Qwen Code (Node) n'est lancé que **pendant une demande**, puis fermé après 45 secondes de repos.
-- Les pilotes graphiques ne sont pas chargés : la mémoire de la carte reste pour le modèle.
-
-## Ce qu'il faut
-Linux, WebKitGTK 4.1, Qwen Code dans `~/.local/node/bin/qwen` et un script `~/.local/bin/ia-serveur` qui lance llama.cpp sur le port 8089.
+## Installer
+Il faut Linux 64 bits, [Node.js 22](https://nodejs.org) et WebKitGTK 4.1.
 
 ```bash
-cd src-tauri && cargo build --release
+npm install -g @qwen-code/qwen-code
 ```
+```bash
+curl -fsSL https://github.com/Grenofar/grencode/releases/latest/download/installer.sh | bash
+```
+Le script installe tout dans ton dossier personnel, sans mot de passe administrateur. Tu peux [le lire](installer.sh) avant.
+
+## Brancher ton IA
+Ouvre **Paramètres → IA**. « Chercher sur ce PC » trouve les serveurs déjà lancés. Sinon, « Ajouter une IA » :
+
+| IA | Adresse | Avant |
+|---|---|---|
+| **Ollama** | `http://127.0.0.1:11434/v1` | `ollama pull <modèle>` |
+| **LM Studio** | `http://127.0.0.1:1234/v1` | démarre le serveur local dans l'app |
+| **llama.cpp** | `http://127.0.0.1:8080/v1` | `llama-server -m modele.gguf -c 65536 --jinja` |
+| **vLLM** | `http://127.0.0.1:8000/v1` | `vllm serve <modèle>` |
+| **Service en ligne** | celle du service, souvent en `/v1` | une clé API |
+
+- **Modèle** : le nom exact donné par le serveur.
+- **Contexte** : celui réglé sur ton serveur. Trop grand, l'IA plante ; trop petit, elle oublie. **32 000 tokens** est un minimum confortable.
+- **Commande de démarrage**, facultative : GrenCode lance ton serveur au premier message et l'arrête à la fermeture.
+- Le modèle doit savoir **appeler des outils**. Sans ça, il discute mais ne modifie rien.
+
+Ta clé reste sur ton PC, dans un fichier lisible par toi seul. Avec un service en ligne, ton code lui est envoyé.
+
+## Connecteurs MCP
+**Paramètres → Connecteurs**, puis une adresse web ou une commande. Ils sont partagés avec Qwen Code dans le terminal. Une commande MCP s'exécute sur ton PC : n'ajoute que des connecteurs de confiance.
+
+## Ce que ça pèse
+Mesuré sur un seul PC, sous Debian 13 :
+
+| | RAM |
+|---|---|
+| GrenCode | environ 170 Mo |
+| Qwen Code | 125 à 290 Mo pendant le travail, puis fermé après 45 secondes de repos |
+
+GrenCode ne charge pas les pilotes graphiques : **la mémoire de la carte reste pour le modèle**.
+
+## Comment c'est fait
+Une partie du code de cette version a été écrite par **Qwen3.6 35B, en local sur une RTX 5060 8 Go**, dans GrenCode même. Claude a écrit la base et les tests, relu et corrigé. L'historique Git dit qui a fait quoi.
+
+```bash
+bash verifier.sh                            # tests
+cd src-tauri && cargo build --release       # programme
+```
+Publier une version : change le numéro dans `src-tauri/Cargo.toml` et `tauri.conf.json`, ajoute une partie dans `CHANGELOG.md`, puis pousse l'étiquette `v1.2.3`. GitHub compile, signe et publie.
 
 ## État
-Première version, testée sur **un seul PC**. Le mode `stream-json` de Qwen Code peut changer d'une version à l'autre.
+Jeune projet, testé sur **un seul PC**. Linux x86_64 seulement. Le mode de Qwen Code utilisé ici peut changer d'une version à l'autre : si une mise à jour casse quelque chose, ouvre un ticket.
+
+## In English
+GrenCode is a lightweight Linux desktop app for coding with a **local AI**, inspired by Claude Code and powered by Qwen Code. It works with any OpenAI-compatible server (Ollama, LM Studio, llama.cpp, vLLM). The interface is in French for now.
+
+Licence [MIT](LICENSE).
