@@ -1,4 +1,4 @@
-export function pageMaj(e, { h, appel, md }) {
+export function pageMaj(e, { h, appel, md, version: installee }) {
   const racine = h('div');
 
   // ---------- Ligne version + bouton ----------
@@ -46,10 +46,9 @@ export function pageMaj(e, { h, appel, md }) {
     for (const el of anciens) el.remove();
 
     if (!disponible) {
-      conteneurInfo.append(h('p.info-maj', { text: 'Tu as la dernière version.' }));
+      conteneurInfo.append(h('p.info-maj', { text: 'Tu as la dernière version.', style: 'margin-top:14px;color:var(--texte-2)' }));
     } else {
-      const info = h('p.info-maj', { text: `GrenCode ${version} est disponible` });
-      info.append(h('div.md', { html: md(notes) }));
+      const info = h('div.info-maj', { style: 'margin:16px 0' }, h('b', { text: `GrenCode ${version} est disponible` }), h('div.md', { html: md(notes || ''), style: 'margin-top:8px' }));
       conteneurInfo.append(info);
 
       const installer = h('button.bouton.fort.bouton-installer', { text: 'Installer', onclick: async () => {
@@ -59,17 +58,17 @@ export function pageMaj(e, { h, appel, md }) {
         try {
           await appel('maj_installer');
 
+          installer.disabled = false;
           installer.textContent = 'Redémarrer GrenCode';
-          installer.classList.remove('fort', 'bouton-installer');
           installer.onclick = async () => {
             installer.disabled = true;
             installer.textContent = 'Redémarrage…';
             try { await appel('maj_redemarrer'); }
-            catch (_) { /* l'app se ferme */ }
+            catch (err) { afficherErreur(String(err)); installer.disabled = false; installer.textContent = 'Redémarrer GrenCode'; }
           };
 
           const conseil = h('p.conseil-maj', {
-            text: 'Tes discussions sont gardées. La version précédente reste sur ton PC.'
+            text: 'Tes discussions sont gardées. La version précédente reste sur ton PC.', style: 'margin-top:10px;color:var(--texte-2);font-size:13.5px'
           });
           conteneurInfo.append(conseil);
         } catch (err) {
@@ -96,6 +95,7 @@ export function pageMaj(e, { h, appel, md }) {
   racine.append(ligne, conteneurInfo);
   e.append(racine);
 
+  installee().then(v => { if (texteVersion.textContent === '…') texteVersion.textContent = v; }).catch(() => {});
   // Recherche automatique à l'ouverture
   effectuerRecherche();
 }

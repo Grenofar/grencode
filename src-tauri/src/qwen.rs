@@ -30,6 +30,19 @@ fn uuid_valide(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
+/// Cherche Qwen Code là où npm l'installe d'habitude, puis dans le terminal de la personne.
+fn programme_qwen() -> Result<std::path::PathBuf, String> {
+    if let Ok(q) = std::env::var("GRENCODE_QWEN") { return Ok(q.into()); }
+    let m = crate::maison();
+    let mut lieux: Vec<std::path::PathBuf> = [".local/node/bin", ".npm-global/bin", ".local/bin", ".volta/bin", ".bun/bin"].iter().map(|d| m.join(d)).collect();
+    lieux.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
+    lieux.push("/usr/local/bin".into());
+    if let Some(q) = lieux.into_iter().map(|d| d.join("qwen")).find(|q| q.is_file()) { return Ok(q); }
+    let r = crate::commande("bash").args(["-lic", "command -v qwen"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+    r.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).lines().last().map(|l| std::path::PathBuf::from(l.trim()))).filter(|q| q.is_file())
+        .ok_or_else(|| "Qwen Code est introuvable. Installe Node.js 22, puis lance dans un terminal : npm install -g @qwen-code/qwen-code".into())
+}
+
 fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, ia: &str) -> Result<Proc, String> {
     if !uuid_valide(id) {
         return Err("Identifiant de session invalide".into());
@@ -43,13 +56,15 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
     let prof = crate::ia::trouver(ia)?;
     let modele = prof["modele"].as_str().unwrap_or("qwen3.6-35b-local").to_string();
     let chemin_reglages = crate::ia::preparer(&prof)?;
+    let programme = programme_qwen()?;
+    // Node est souvent dans le même dossier que Qwen Code, et absent du PATH d'une app lancée depuis un menu.
     let m = crate::maison();
     let chemin = format!(
-        "{0}/.local/node/bin:{0}/.local/bin:{0}/.cargo/bin:{1}",
-        m.display(),
+        "{}:{1}/.local/bin:{1}/.cargo/bin:{2}",
+        programme.parent().unwrap_or(std::path::Path::new("/usr/bin")).display(), m.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let mut c = crate::commande(std::env::var("GRENCODE_QWEN").map(Into::into).unwrap_or(m.join(".local/node/bin/qwen")));
+    let mut c = crate::commande(&programme);
     c.args(["--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
         .args(["--approval-mode", mode, "--channel", "desktop"])
         .args(["-m", &modele])

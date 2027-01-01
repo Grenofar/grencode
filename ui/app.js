@@ -405,7 +405,7 @@ $('#contexte').onclick = e => { const c = cur(), f = fenetre(c); menu(e.currentT
 
 // ---------- Paramètres ----------
 // Ce que les pages de réglages, chacune dans son fichier, peuvent utiliser.
-const outils = { P, h, ico, md, appel, dire, garderVite, reglages: p => reglages(p), segments: (...a) => segments(...a), choisirIa: id => changerModele(id), actualiserIa: () => etatMoteur() };
+const outils = { P, h, ico, md, appel, dire, garderVite, reglages: p => reglages(p), segments: (...a) => segments(...a), choisirIa: id => changerModele(id), actualiserIa: () => etatMoteur(), version: () => T.app.getVersion() };
 const PAGES = { general: ['Général', 'reglages', pageGeneral], ia: ['IA', 'eclair', e => pageIa(e, outils)], mcp: ['Connecteurs', 'prise', e => pageMcp(e, outils)], tokens: ['Tokens', 'graphe', pageTokens], memoire: ['Mémoire', 'puce', pageMemoire], maj: ['Mises à jour', 'bas', e => pageMaj(e, outils)], touches: ['Raccourcis', 'clavier', pageTouches] };
 let page = 'general';
 function reglages(p = page) {
