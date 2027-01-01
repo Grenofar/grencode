@@ -1,6 +1,7 @@
 // Conversation annexe : une question à côté de la session principale, sans rien y ajouter.
 // Recopier toute la session obligerait une IA locale à tout relire (52 s mesurées pour une petite session).
 // On lui donne un résumé de l'état de la session ; elle lit elle-même les fichiers s'il lui manque un détail.
+import { separerSuite, suiteDe, brancherSuite } from './suite.js';
 const CONSIGNE = '[Conversation annexe. La personne te pose une question à côté de la session principale, qui continue sans toi. Réponds en quelques phrases, dans sa langue. Tu peux lire les fichiers du projet, mais tu ne modifies rien et tu ne lances rien. ';
 const couper = (t, n) => { t = (t || '').trim(); return t.length > n ? t.slice(0, n) + ' […]' : t; };
 const unique = l => [...new Set(l.filter(Boolean))];
@@ -11,7 +12,7 @@ export function resumer(tours, dossier = '', max = 9000) {
   const blocs = tours.map(t => {
     const O = t.items.filter(i => i.k === 'outil' && i.ok !== false), noms = f => unique(O.filter(f).map(i => court(i.args?.file_path || i.args?.absolute_path)));
     const ecrits = noms(i => i.nom === 'edit' || i.nom === 'write_file'), lus = noms(i => i.nom === 'read_file').filter(f => !ecrits.includes(f)), faits = unique(O.filter(i => i.nom === 'run_shell_command').map(i => couper(i.args?.description || i.args?.command, 90)));
-    const textes = t.items.filter(i => i.k === 'texte' && i.t.trim()).map(i => i.t), erreur = t.items.find(i => i.k === 'erreur');
+    const textes = t.items.filter(i => i.k === 'texte').map(i => separerSuite(i.t).texte).filter(Boolean), erreur = t.items.find(i => i.k === 'erreur');
     return [`Demande : ${couper(t.demande, 700)}`, ecrits.length && `Fichiers modifiés : ${ecrits.slice(-12).join(', ')}`, lus.length && `Fichiers lus : ${lus.slice(-12).join(', ')}`, faits.length && `Commandes : ${faits.slice(-8).join(' ; ')}`, erreur && `Erreur : ${couper(erreur.t, 300)}`,
       t.fini ? `Réponse : ${couper(textes.at(-1), 1100) || 'aucune'}` : `Encore en cours.${textes.length ? ' Dernier message : ' + couper(textes.at(-1), 500) : ''}`].filter(Boolean).join('\n');
   });
@@ -26,9 +27,9 @@ export function message(question, etat, avant) {
   return etat === avant ? question : `[La session principale a avancé. Son nouvel état :]\n${etat}\n[Fin du résumé]\n\n${question}`;
 }
 
-export function creerAnnexe({ h, ico, md, appel, dire, ecouter, decrire, session, dossier, tours, occupee, ia, preparer, versPrincipale }) {
+export function creerAnnexe({ h, ico, md, appel, dire, ecouter, decrire, session, dossier, tours, occupee, ia, preparer, versPrincipale, propositions }) {
   const toutes = new Map(), fil = h('div.annexe-fil'), page = h('div.volet-page', {}, fil), champ = h('textarea', { rows: '1', 'aria-label': 'Question annexe', placeholder: 'Pose une question à côté' });
-  const envoi = h('button.icone.envoi', { type: 'submit' }), form = h('form.annexe-saisie', {}, champ, envoi), sousTitre = h('span.long'), neuf = h('button.icone', { type: 'button', html: ico('nouveau'), title: 'Recommencer à zéro', 'aria-label': 'Recommencer à zéro' });
+  const envoi = h('button.icone.envoi', { type: 'submit' }), touche = h('button.touche-tab', { type: 'button', text: 'Tab', title: 'Accepter la proposition', 'aria-label': 'Accepter la proposition' }), form = h('form.annexe-saisie', {}, champ, touche, envoi), sousTitre = h('span.long'), neuf = h('button.icone', { type: 'button', html: ico('nouveau'), title: 'Recommencer à zéro', 'aria-label': 'Recommencer à zéro' });
   const el = h('div.volet-vue', {}, h('div.volet-tete', {}, sousTitre, h('span.vide'), neuf), page, form); let prevu = 0, affichee = null;
   const courante = () => { const s = session(); if (!s) return null; if (!toutes.has(s)) toutes.set(s, { id: crypto.randomUUID(), neuve: true, echanges: [], etat: undefined, brouillon: '' }); return toutes.get(s); };
   const active = a => a?.echanges.find(e => !e.fini);
@@ -37,7 +38,7 @@ export function creerAnnexe({ h, ico, md, appel, dire, ecouter, decrire, session
   function dessinEchange(e) {
     const corps = [], lignes = e.items.filter(i => i.k === 'outil').map(i => decrire(i.nom, i.args).slice(1).filter(Boolean).join(' '));
     if (lignes.length) corps.push(h('div.annexe-etapes', { text: unique(lignes).slice(-4).join(', ') }));
-    const texte = e.items.filter(i => i.k === 'texte' && i.t.trim()).map(i => i.t).join('\n\n');
+    const texte = e.items.filter(i => i.k === 'texte').map(i => separerSuite(i.t).texte).filter(x => x.trim()).join('\n\n');
     if (texte) corps.push(h('div.md.bloc', { html: md(texte) }));
     if (e.erreur) corps.push(h('div.erreur', { role: 'alert', text: e.erreur }));
     if (!e.fini) corps.push(h('div.bilan.vif', {}, h('span.quatre', { html: '<i></i>'.repeat(4) }), h('span', { text: !texte && occupee() && e.etape === 'Lecture' ? 'Attend que l\u2019IA finisse son action en cours' : e.etape })));
@@ -53,7 +54,8 @@ export function creerAnnexe({ h, ico, md, appel, dire, ecouter, decrire, session
     boutonEnvoi();
   }
   const bientot = a => { if (a === courante() && el.isConnected && !prevu) prevu = setTimeout(() => { prevu = 0; dessiner(); }, 90); };
-  function boutonEnvoi() { const e = active(courante()), plein = champ.value.trim(); envoi.innerHTML = ico(e ? 'stop' : 'fleche'); envoi.disabled = !e && !plein; envoi.classList.toggle('pret', !e && !!plein); envoi.classList.toggle('stop', !!e); envoi.title = e ? 'Arrêter' : 'Envoyer (Entrée)'; envoi.setAttribute('aria-label', envoi.title); }
+  const voirSuite = brancherSuite(champ, touche, { proposer: () => { const e = courante()?.echanges.at(-1); return propositions() && e?.fini && !e.erreur ? suiteDe(e.items) : ''; }, accepter: () => ajuster() });
+  function boutonEnvoi() { champ.placeholder = voirSuite() || 'Pose une question à côté'; const e = active(courante()), plein = champ.value.trim(); envoi.innerHTML = ico(e ? 'stop' : 'fleche'); envoi.disabled = !e && !plein; envoi.classList.toggle('pret', !e && !!plein); envoi.classList.toggle('stop', !!e); envoi.title = e ? 'Arrêter' : 'Envoyer (Entrée)'; envoi.setAttribute('aria-label', envoi.title); }
 
   // ---------- Dialogue ----------
   async function demander(a, question) {

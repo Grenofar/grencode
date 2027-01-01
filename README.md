@@ -13,6 +13,8 @@ Une interface de bureau **légère** pour coder avec une **IA locale**. Rust et 
 - Prend tes messages **pendant le travail** : ils sont transmis dès la fin de l'action en cours.
 - A un **navigateur intégré que l'IA pilote** : elle ouvre ton site, clique, lit les erreurs et vérifie ses corrections.
 - Affiche les **modifications**, les **fichiers** et un vrai **terminal** dans des onglets.
+- **Propose ton prochain message** en gris dans la barre : `Tab` pour l'accepter.
+- Marche **avec ou sans dossier** : pour coder, ou juste pour discuter.
 - Ouvre une **conversation annexe** : une question à part, sans rien ajouter à la session en cours.
 - Suit les **tâches en arrière-plan** : sites lancés, commandes longues, agents. Tu lis leur sortie et tu les arrêtes.
 - Fait regarder tes **images** par une IA qui les voit, si la tienne ne sait pas.

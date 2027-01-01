@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const CONSIGNE: &str = "GrenCode a un navigateur intégré, visible par la personne. Ses outils : mcp__navigateur__ouvrir, lire, cliquer, ecrire, defiler, naviguer, taille. Après avoir modifié une page web, lance son serveur en arrière-plan, ouvre-la et clique vraiment sur ce que tu as changé avant de dire que ça marche.";
+/// L'IA écrit elle-même la suite probable : aucun appel en plus, donc rien à relire pour un modèle local.
+const SUITE: &str = "\nTermine ta réponse finale par une ligne <suite>…</suite> : le message que la personne t'enverrait sûrement ensuite, écrit à sa place et avec ses mots, en 3 à 12 mots. GrenCode le lui propose dans sa barre de saisie et cache cette ligne : n'en parle jamais. Si tu lui as posé une question, écris sa réponse la plus probable. Si rien d'évident ne suit, n'écris pas cette ligne.";
 const MODES: [&str; 5] = ["plan", "default", "auto-edit", "auto", "yolo"];
 const REPOS: Duration = Duration::from_secs(45);
 
@@ -87,7 +89,7 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
         .args(["--approval-mode", mode, "--channel", "desktop"])
         .args(["-m", &modele])
         .arg("--include-directories").arg(crate::donnees().join("images"))
-        .args(["--append-system-prompt", CONSIGNE])
+        .args(["--append-system-prompt", &if crate::etat_lire()["suites"] == false { CONSIGNE.to_string() } else { format!("{CONSIGNE}{SUITE}") }])
         .args([if reprise { "--resume" } else { "--session-id" }, id]);
     let cle = crate::ia::lire_cle(ia).unwrap_or_else(|| "local".to_string());
     let _ = std::fs::create_dir_all(crate::donnees().join("images"));

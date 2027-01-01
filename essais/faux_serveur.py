@@ -1,7 +1,7 @@
 """Faux serveur compatible OpenAI, pour essayer l'app sans vraie IA.
 
 python3 essais/faux_serveur.py PORT DOSSIER [CLE]
-Un message qui contient OUTIL crée DOSSIER/salut.txt ; ETAPES enchaîne des actions ; LONG écrit longtemps ;
+Un message qui contient OUTIL crée DOSSIER/salut.txt ; ETAPES enchaîne des actions ; LONG écrit longtemps ; PROPOSE finit par une proposition ;
 SUITE [["outil", {arguments}], ...] appelle ces outils dans l'ordre.
 """
 import json, sys, time
@@ -39,6 +39,8 @@ class Serveur(BaseHTTPRequestHandler):
                 outil(*plan[faits]); fin = 'tool_calls'
             elif dernier['role'] == 'user' and 'OUTIL' in texte:
                 ev({'role': 'assistant', 'content': 'Je crée le fichier.'}); outil('write_file', {'file_path': DOSSIER + '/salut.txt', 'content': 'bonjour\n'}); fin = 'tool_calls'
+            elif dernier['role'] == 'user' and 'PROPOSE' in texte:
+                for mot in 'C\'est fait.\n\n<suite>Ajoute un bouton pour couper le son</suite>'.split(' '): ev({'content': mot + ' '}); time.sleep(.04)
             elif dernier['role'] == 'user' and 'LONG' in texte:
                 for i in range(400): ev({'content': f'mot{i} '}); time.sleep(.05)
             else:

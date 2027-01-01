@@ -1,5 +1,6 @@
 import { md, esc, colorer } from './md.js';
 import { creerVolet } from './volet.js';
+import { separerSuite, suiteDe, brancherSuite } from './suite.js';
 import { pageIa } from './page-ia.js';
 import { pageMcp } from './page-mcp.js';
 import { pageMaj, chercherMaj } from './page-maj.js';
@@ -98,7 +99,7 @@ function dessinerListe() {
 }
 async function choisirDossier() {
   const d = await T.dialog.open({ directory: true, title: 'Choisir un dossier de projet' }).catch(e => dire(String(e)));
-  if (!d) return; if (!P.dossiers.includes(d)) P.dossiers.push(d); P.vue = 'code'; garder(); nouvelle(d);
+  if (!d) return; if (!P.dossiers.includes(d)) P.dossiers.push(d); passerA(d);
 }
 
 // ---------- Sessions ----------
@@ -112,6 +113,8 @@ function nouvelle(d) {
   if (P.vue === 'code' && dossier) { P.dossier = dossier; garder(); }
   S.id = creer(crypto.randomUUID(), dossier).id; $('#texte').value = ''; tout(); $('#texte').focus();
 }
+// Change de dossier, ou passe sans dossier, en gardant ce qui est déjà écrit.
+function passerA(d) { const t = $('#texte').value; P.vue = d ? 'code' : 'chat'; garder(); nouvelle(d); if (t) { $('#texte').value = t; ajuster(); } }
 async function ouvrir(id, nav) {
   if (id === S.id) return; noterBrouillon(); if (!nav) { if (cur()?.tours.length) S.passe.push(S.id); S.futur = []; } const vide = cur(); if (vide && !vide.tours.length && !vide.tour) S.conv.delete(vide.id);
   const s = S.liste.find(x => x.id === id); S.id = id; if (S.conv.get(id)) S.conv.get(id).nonlu = false;
@@ -164,7 +167,7 @@ function relayer(c) {
 async function envoyer(regard = false) {
   const c = cur(), txt = $('#texte').value.trim(); if (!txt && !S.pieces.length) return;
   if (!iaChoisie()) { dire('Ajoute d’abord une IA.'); return reglages('ia'); }
-  if (!c.dossier) { await choisirDossier(); return; }
+  if (!c.dossier) { c.dossier = S.DISC; P.vue = 'chat'; garder(); } // aucun dossier choisi : c'est une discussion
   let images = [];
   if (aveugle()) {
     if (!regard) { attente(); $('#attente .fort')?.focus(); return; }
@@ -325,7 +328,7 @@ function dessinGroupe(c, G) {
 const taches = i => (i.nom === 'todo_write' && Array.isArray(i.args?.todos)) ? i.args.todos : null;
 function dessinItem(c, i) {
   if (Array.isArray(i)) return dessinGroupe(c, i);
-  if (i.k === 'texte') return h('div.md.bloc', { html: md(i.t) });
+  if (i.k === 'texte') return h('div.md.bloc', { html: md(separerSuite(i.t).texte) });
   if (i.k === 'erreur') return h('div.erreur', { text: i.t, role: 'alert' });
   if (i.k === 'note') return h('div.bilan', { text: i.t });
   if (taches(i)) return h('div.taches', {}, taches(i).map(t => h('div.' + (t.status || 'pending'), { html: ico({ completed: 'fait', in_progress: 'arc' }[t.status] || 'rond') + `<span>${esc(t.content || '')}</span>` })));
@@ -345,7 +348,7 @@ function dessinItem(c, i) {
 function segments_(L) {
   const r = []; let derniereListe = -1; L.forEach((i, n) => { if (taches(i)) derniereListe = n; });
   L.forEach((i, n) => {
-    if (taches(i) && n !== derniereListe) return; if (i.k === 'accord' && i.fait === 'Autorisé') return; if (i.k === 'texte' && !i.t.trim()) return;
+    if (taches(i) && n !== derniereListe) return; if (i.k === 'accord' && i.fait === 'Autorisé') return; if (i.k === 'texte' && !separerSuite(i.t).texte.trim()) return;
     if ((i.k === 'pense' || i.k === 'outil') && !taches(i)) { const d = r[r.length - 1]; Array.isArray(d) ? d.push(i) : r.push([i]); } else r.push(i);
   }); return r;
 }
@@ -370,7 +373,7 @@ function bilan(c, t) {
     t.vif.textContent = `${act}  ${duree(Date.now() - t.debut)}`; t.info.textContent = [t.ecrits + est > 1 ? `${est ? '~' : ''}${nb(t.ecrits + est)} tokens` : '', v ? `~${vit(v)} tokens/s` : ''].filter(Boolean).join(' · ');
     if (c.id === S.id) mesureVive(c, t, v, t.ecrits + est); return;
   }
-  const v = vitesse(t), d = t.duree || (t.fin - t.debut), txt = t.items.filter(i => i.k === 'texte').map(i => i.t).join('\n\n');
+  const v = vitesse(t), d = t.duree || (t.fin - t.debut), txt = t.items.filter(i => i.k === 'texte').map(i => separerSuite(i.t).texte).filter(Boolean).join('\n\n');
   t.bilan.replaceChildren(...[txt ? h('button.icone', { html: ico('copier'), title: 'Copier la réponse', 'aria-label': 'Copier la réponse', onclick: e => { copier(txt); const b = e.currentTarget; b.innerHTML = ico('coche'); setTimeout(() => b.innerHTML = ico('copier'), 1500); } }) : null, d > 0 && h('span', { text: duree(d), title: 'Temps total de la demande' }), t.ecrits && h('span', { text: `${nb(t.ecrits)} tokens`, title: 'Tokens écrits, réflexion comprise' }), v && h('span', { text: `${vit(v)} tokens/s`, title: 'Vitesse d’écriture, hors lecture' }), part && h('span', { text: part })].filter(Boolean));
 }
 let prevu; function demanderDessin(c) { if (prevu) return; prevu = setTimeout(() => { prevu = 0; if (c.id === S.id && c.tour) dessinerTour(c.tour); }, 90); }
@@ -382,7 +385,7 @@ function dessinerFil() {
   if (c.charge) return T0.append(h('div.rien', { text: 'Ouverture de la discussion…' }));
   if (!c.tours.length) {
     const chat = P.vue === 'chat', H = new Date().getHours();
-    T0.append(h('div.accueil', {}, h('h1', { text: chat ? (H < 5 || H > 17 ? 'Bonsoir. ' : 'Bonjour. ') + 'De quoi on parle ?' : c.dossier ? `On construit quoi dans ${base(c.dossier)} ?` : 'Choisis un dossier pour commencer.' }), h('p', { text: chat ? 'Pose une question, ou demande une recherche sur Internet. Aucun projet n’est ouvert.' : 'L’IA lit et modifie les fichiers de ce dossier. Donne-lui une seule tâche à la fois : elle ira plus vite.' }), !chat && !c.dossier ? h('div.boutons', {}, h('button.bouton.fort', { text: 'Choisir un dossier', onclick: choisirDossier })) : null)); return;
+    T0.append(h('div.accueil', {}, h('h1', { text: chat ? (H < 5 || H > 17 ? 'Bonsoir. ' : 'Bonjour. ') + 'De quoi on parle ?' : c.dossier ? `On construit quoi dans ${base(c.dossier)} ?` : 'On commence par quoi ?' }), h('p', { text: chat ? 'Pose une question, ou demande une recherche sur Internet. Aucun projet n’est ouvert.' : !c.dossier ? 'Écris directement pour discuter, ou choisis un dossier pour que l’IA travaille sur ses fichiers.' : 'L’IA lit et modifie les fichiers de ce dossier. Donne-lui une seule tâche à la fois : elle ira plus vite.' }), !chat && !c.dossier ? h('div.boutons', {}, h('button.bouton.fort', { text: 'Choisir un dossier', onclick: choisirDossier })) : null)); return;
   }
   c.tours.forEach(dessinerTour); versBas(); requestAnimationFrame(versBas);
 }
@@ -431,10 +434,13 @@ function dessinerModele() {
 }
 function choix() {
   const c = cur(), [n] = MODES[P.mode], m = $('#mode'), d = $('#dossier'); m.innerHTML = ico('bouclier') + `<span>${n}</span>`; m.classList.toggle('risque', P.mode === 'yolo');
-  d.hidden = P.vue === 'chat'; d.innerHTML = ico('cube') + `<span>${esc(c.dossier ? base(c.dossier) : 'Choisir un dossier')}</span>`; d.title = c.dossier || ''; d.disabled = c.tours.length > 0;
+  const sans = estDisc(c) || !c.dossier; d.innerHTML = ico(sans ? 'bulles' : 'cube') + `<span>${esc(sans ? 'Sans dossier' : base(c.dossier))}</span>`; d.title = sans ? 'L’IA discute, sans projet ouvert' : c.dossier; d.disabled = c.tours.length > 0;
 }
 function pieces() { $('#pieces').replaceChildren(...S.pieces.map((p, n) => h('span.piece', { title: p }, base(p), h('button', { type: 'button', html: ico('croix'), 'aria-label': 'Retirer ' + base(p), onclick: () => { S.pieces.splice(n, 1); pieces(); } })))); bouton(); attente(); }
-const indice = () => { $('#texte').placeholder = cur()?.tour ? 'Ajoute une précision, l’IA en tiendra compte' : P.vue === 'chat' ? 'Écris ton message' : 'Décris ce que tu veux faire'; };
+// La proposition de l'IA s'affiche en gris dans la barre vide, tant qu'elle ne travaille pas.
+const proposer = () => { const c = cur(); return P.suites === false || !c || c.tour || c.charge || S.pieces.length ? '' : suiteDe(c.tours.at(-1)?.items); };
+const voirSuite = brancherSuite($('#texte'), $('#tab'), { proposer, accepter: () => ajuster() });
+const indice = () => { $('#texte').placeholder = voirSuite() || (cur()?.tour ? 'Ajoute une précision, l’IA en tiendra compte' : P.vue === 'chat' ? 'Écris ton message' : 'Décris ce que tu veux faire'); };
 function ajuster() { const t = $('#texte'); t.style.height = 'auto'; if (t.value && t.clientWidth) t.style.height = t.scrollHeight + 'px'; bouton(); }
 let largeur = 0; new ResizeObserver(() => { const l = $('#texte').clientWidth; if (l !== largeur) { largeur = l; ajuster(); } }).observe($('#texte'));
 function tout() { document.body.classList.remove('ouvert'); dessinerListe(); dessinerTitre(); choix(); dessinerFil(); dessinerContexte(); attente(); pieces(); ajuster(); dessinerDetails(); volet?.actualiser(); noterTaches(0); compterTaches(); $('#bas').hidden = true; }
@@ -456,7 +462,7 @@ const menuModele = e => menu(e.currentTarget, [...P.ias.map(p => [p.nom, `${p.mo
   ['Gérer les IA', 'Ajouter, modifier ou retirer', () => reglages('ia')], ...(iaChoisie()?.commande && ['pret', 'charge'].includes(S.moteur.etat) ? [['Éteindre', 'Libère la RAM et la carte graphique', async () => { if (occupe()) return dire('Arrête d’abord la demande en cours.'); if (!await appel('moteur_arreter', { ia: P.ia })) dire('L’IA reste chargée : un autre programme l’utilise.'); etatMoteur(); }]] : [])]);
 $('#variante').onclick = menuModele; $('#modele').onclick = e => !iaChoisie() ? reglages('ia') : S.moteur.etat === 'arrete' && iaChoisie().commande ? changerModele(P.ia) : menuModele(e);
 $('#mode').onclick = e => menu(e.currentTarget, Object.entries(MODES).map(([k, [n, d]]) => [n, d, () => { P.mode = k; garder(); choix(); const c = cur(); if (c.tour?.parti) appel('controler', { session: c.id, message: { type: 'control_request', request_id: crypto.randomUUID(), request: { subtype: 'set_permission_mode', mode: k } } }).catch(() => {}); }, P.mode === k]));
-$('#dossier').onclick = e => { const D = [...new Set([...S.liste.map(s => s.dossier).filter(d => d !== S.DISC), ...P.dossiers])].slice(0, 9); menu(e.currentTarget, [...D.map(d => [base(d), '', () => nouvelle(d), d === cur().dossier]), ...(D.length ? [null] : []), ['Choisir un autre dossier', '', choisirDossier]]); };
+$('#dossier').onclick = e => { const D = [...new Set([...S.liste.map(s => s.dossier).filter(d => d !== S.DISC), ...P.dossiers])].slice(0, 9); menu(e.currentTarget, [['Sans dossier', 'Juste discuter, sans projet', () => passerA(null), estDisc(cur())], null, ...D.map(d => [base(d), '', () => passerA(d), d === cur().dossier]), ...(D.length ? [null] : []), [D.length ? 'Choisir un autre dossier' : 'Choisir un dossier', '', choisirDossier]]); };
 $('#contexte').onclick = e => { const c = cur(), f = fenetre(c); menu(e.currentTarget, [[`${nb(c.ctx)} tokens sur ${nb(f)}`, c.ctx / f > .65 ? 'La conversation devient longue : une nouvelle session ira plus vite.' : 'Tout ce que l’IA garde en tête dans cette session.', () => {}], ['Repartir à neuf', 'Nouvelle session dans le même dossier', () => nouvelle(c.dossier)]]); };
 
 // ---------- Paramètres ----------
@@ -474,6 +480,7 @@ function apparence() { document.documentElement.dataset.theme = P.theme; documen
 function pageGeneral(e) {
   const l = (n, d, x) => h('div.reglage', {}, h('div', {}, n, h('small', { text: d })), x), nm = Object.keys(P.masquees).length;
   e.append(l('Thème', 'Couleurs de l’interface', segments([['sombre', 'Sombre'], ['clair', 'Clair']], P.theme, v => { P.theme = v; garder(); apparence(); })), l('Taille du texte', 'Dans les conversations', segments([[14, 'Petite'], [15, 'Normale'], [17, 'Grande']], P.taille, v => { P.taille = v; garder(); apparence(); })),
+    l('Propositions', 'Ton IA propose ton prochain message, Tab pour l’accepter', segments([[true, 'Oui'], [false, 'Non']], P.suites !== false, v => { P.suites = v; garder(); indice(); })),
     l('Sessions retirées', nm ? `${nm} session${nm > 1 ? 's' : ''} retirée${nm > 1 ? 's' : ''} de la liste` : 'Aucune session retirée', nm ? h('button.bouton', { text: 'Tout réafficher', onclick: () => { P.masquees = {}; garder(); dessinerListe(); reglages(); } }) : null));
 }
 const survol = (el, f) => { const b = $('#bulle'); const voir = () => { b.replaceChildren(...f()); b.hidden = false; $('#reglages').append(b); const r = el.getBoundingClientRect(), w = b.getBoundingClientRect(); b.style.left = Math.max(8, Math.min(innerWidth - w.width - 8, r.left + r.width / 2 - w.width / 2)) + 'px'; b.style.top = Math.max(8, r.top - w.height - 6) + 'px'; }; el.onpointerenter = el.onfocus = voir; el.onpointerleave = el.onblur = () => { b.hidden = true; }; };
@@ -500,7 +507,7 @@ async function pageMemoire(e) {
     await new Promise(r => setTimeout(r, 3000));
   }
 }
-function pageTouches(e) { e.append(h('div.touches', {}, [['Entrée', 'Envoyer, même pendant que l’IA travaille'], ['Maj + Entrée', 'Aller à la ligne'], ['Échap', 'Arrêter la réponse en cours'], ['Ctrl + N', 'Nouvelle session'], ['Ctrl + K', 'Rechercher une discussion'], ['Ctrl + L', 'Ouvrir le navigateur'], ['Ctrl + Maj + D', 'Voir les modifications'], ['Ctrl + Maj + F', 'Voir les fichiers'], ['Ctrl + ²', 'Ouvrir le terminal'], ['Ctrl + ;', 'Poser une question annexe'], ['Ctrl + Maj + B', 'Voir les tâches en arrière-plan'], ['Ctrl + B', 'Afficher ou masquer les discussions'], ['Ctrl + J', 'Afficher ou masquer les détails'], ['Ctrl + V', 'Coller une image copiée'], ['Ctrl + ,', 'Ouvrir les paramètres']].flatMap(([k, t]) => [h('span', {}, h('kbd', { text: k })), h('span', { text: t })]))); }
+function pageTouches(e) { e.append(h('div.touches', {}, [['Entrée', 'Envoyer, même pendant que l’IA travaille'], ['Tab', 'Accepter le message proposé, dans la barre vide'], ['Maj + Entrée', 'Aller à la ligne'], ['Échap', 'Arrêter la réponse en cours'], ['Ctrl + N', 'Nouvelle session'], ['Ctrl + K', 'Rechercher une discussion'], ['Ctrl + L', 'Ouvrir le navigateur'], ['Ctrl + Maj + D', 'Voir les modifications'], ['Ctrl + Maj + F', 'Voir les fichiers'], ['Ctrl + ²', 'Ouvrir le terminal'], ['Ctrl + ;', 'Poser une question annexe'], ['Ctrl + Maj + B', 'Voir les tâches en arrière-plan'], ['Ctrl + B', 'Afficher ou masquer les discussions'], ['Ctrl + J', 'Afficher ou masquer les détails'], ['Ctrl + V', 'Coller une image copiée'], ['Ctrl + ,', 'Ouvrir les paramètres']].flatMap(([k, t]) => [h('span', {}, h('kbd', { text: k })), h('span', { text: t })]))); }
 
 // ---------- Événements ----------
 document.querySelectorAll('[data-i]').forEach(e => e.insertAdjacentHTML('afterbegin', ico(e.dataset.i)));
@@ -523,7 +530,7 @@ function modifsSession() {
   const f = new Map(); for (const t of cur()?.tours || []) for (const i of t.items) if (modif(i) && i.ok !== false) { const d = differences(i.args), c = i.args.file_path || '?', a = f.get(c) || { chemin: c, etat: 'modifié', plus: 0, moins: 0, diff: [] }; a.plus += d.plus; a.moins += d.moins; a.diff.push('@@ modification @@', ...d.l.map(([x, l]) => (x === 'aj' ? '+' : x === 're' ? '-' : ' ') + l)); f.set(c, a); }
   return [...f.values()].map(x => ({ ...x, diff: x.diff.join('\n') }));
 }
-volet = creerVolet({ P, h, ico, md, colorer, appel, dire, garder, menu, copier, modifsSession, ecouter: T.event.listen, dossier: () => cur()?.dossier, session: () => S.id, tours: () => cur()?.tours || [], occupee: () => !!cur()?.tour, ia: () => iaChoisie() && P.ia, agents, compter: noterTaches, decrire, preparer: async t => { if (!await pret(t) && !t.coupe) throw await raisonEchec(); }, versPrincipale: t => { const x = $('#texte'); x.value = [x.value.trim(), t].filter(Boolean).join('\n\n'); ajuster(); x.focus(); }, montrerImage: joindreChemin, joindre: joindreChemin });
+volet = creerVolet({ P, h, ico, md, colorer, appel, dire, garder, menu, copier, modifsSession, ecouter: T.event.listen, dossier: () => cur()?.dossier, session: () => S.id, tours: () => cur()?.tours || [], occupee: () => !!cur()?.tour, ia: () => iaChoisie() && P.ia, propositions: () => P.suites !== false, agents, compter: noterTaches, decrire, preparer: async t => { if (!await pret(t) && !t.coupe) throw await raisonEchec(); }, versPrincipale: t => { const x = $('#texte'); x.value = [x.value.trim(), t].filter(Boolean).join('\n\n'); ajuster(); x.focus(); }, montrerImage: joindreChemin, joindre: joindreChemin });
 $('#joindre').onclick = e => menu(e.currentTarget, [['Joindre un fichier ou une image', 'Tu peux aussi le glisser ici', joindre], ['Navigateur intégré', 'Ton IA peut l’ouvrir et s’y déplacer', () => volet.ouvrir('nav')], ['Conversation annexe', 'Une question à part, sans rien ajouter ici', () => volet.ouvrir('annexe')], null, ['Connecteurs MCP', 'Donner d’autres outils à ton IA', () => reglages('mcp')]]);
 T.event.listen('tauri://drag-enter', () => $('#saisie').classList.add('depot')); T.event.listen('tauri://drag-leave', () => $('#saisie').classList.remove('depot'));
 T.event.listen('tauri://drag-drop', e => { $('#saisie').classList.remove('depot'); S.pieces.push(...e.payload.paths || []); pieces(); });

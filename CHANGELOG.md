@@ -1,5 +1,9 @@
 # Versions
 
+## 0.5.0
+- **Ton IA propose ton prochain message** : il apparaît en gris dans la barre, `Tab` pour l'accepter. Elle l'écrit à la fin de sa réponse, sans appel en plus. À couper dans Paramètres, Général.
+- **Discussion sans dossier** : écris directement, ou choisis « Sans dossier » sous la barre. Ce que tu as déjà écrit est gardé quand tu changes de dossier.
+
 ## 0.4.0
 - **Conversation annexe** : pose une question à part, sans rien ajouter à la session en cours. L'IA sait où tu en es et peut lire les fichiers, pas les modifier.
 - **Tâches en arrière-plan** : sites lancés, commandes longues, agents. Un bouton les compte, un onglet montre leur sortie et les arrête.

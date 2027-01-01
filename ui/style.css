@@ -209,3 +209,6 @@ main > .barre { padding-right: 132px; } .avec-volet main > .barre { padding-righ
 .tache-ligne .point { flex: none; } .point.mal { background: var(--mal); } .tache-nom { min-width: 0; flex: 1; } .tache-nom b { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tache-nom code { display: block; margin-top: 2px; font: 12px/1.4 monospace; color: var(--texte-3); background: none; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tache-ligne em { font-style: normal; font-size: 13px; color: var(--texte-3); white-space: nowrap; font-variant-numeric: tabular-nums; } .tache-bloc .bouton { padding: 4px 10px; font-size: 13px; white-space: nowrap; flex: none; }
 .sortie { margin: 0 14px 14px; padding: 10px 12px; max-height: 320px; overflow: auto; background: var(--creux); border-radius: 8px; font: 12.5px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+/* Proposition de l'IA, acceptée avec Tab */
+.touche-tab { flex: none; align-self: center; height: 24px; padding: 0 8px; border: 1px solid var(--bord-fort); border-radius: 6px; font-size: 12px; color: var(--texte-2); } .touche-tab:hover { background: var(--survol); color: var(--texte); } .touche-tab[hidden] { display: none; }
