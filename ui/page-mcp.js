@@ -8,10 +8,10 @@ export function pageMcp(e, { h, appel, dire, reglages, segments }) {
     liste.replaceChildren();
     try {
       const connecteurs = await appel('mcp_lister');
+      if (!connecteurs.length) liste.append(h('div.rien', { text: 'Aucun connecteur pour le moment.' }));
       for (const c of connecteurs) {
         const bouton = h('button.bouton', {
           text: c.actif ? 'Couper' : 'Activer',
-          disabled: c.actif ? '' : null,
           onclick: async () => {
             try {
               await appel('mcp_activer', { nom: c.nom, actif: !c.actif });
@@ -39,7 +39,7 @@ export function pageMcp(e, { h, appel, dire, reglages, segments }) {
   }
 
   // ---------- Bouton Ajouter ----------
-  const actions = h('div', { style: 'display:flex;gap:8px;margin-top:14px' });
+  const actions = h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;margin-top:14px' });
   const ajouter = h('button.bouton', { text: 'Ajouter un connecteur', onclick: () => afficherFormulaire() });
   actions.append(ajouter);
   racine.append(liste, actions);
@@ -56,47 +56,30 @@ export function pageMcp(e, { h, appel, dire, reglages, segments }) {
     if (formulaire) { formulaire.remove(); formulaire = null; }
   }
 
-  function afficherFormulaire() {
+  // depart : valeurs d'un exemple, pour préremplir
+  function afficherFormulaire(depart = {}) {
     effacerFormulaire();
-    const v = { type: 'web', url: '', entetes: '', commande: '', env: '' };
-
-    const form = h('form.formulaire', { onsubmit: e => { e.preventDefault(); enregistrer(v); }});
-
-    // Nom
-    form.append(h('label', {}, 'Nom', h('input', { type: 'text', value: '', placeholder: 'exa', 'aria-label': 'Nom', id: 'champ-mcp-nom' })));
-
-    // Type (web / commande)
-    form.append(h('label', {}, 'Type', segments([['web', 'Adresse web'], ['commande', 'Commande']], v.type, valeur => {
-      v.type = valeur;
-      v.formulaire.replaceChildren();
-      remplirFormulaire(v, form);
-    })));
-
-    remplirFormulaire(v, form);
-
-    // Boutons
-    const boutons = h('div', { style: 'display:flex;gap:8px;margin-top:6px' });
-    boutons.append(h('button.bouton.fort', { type: 'submit', text: 'Ajouter' }));
-    boutons.append(h('button.bouton', { type: 'button', text: 'Annuler', onclick: effacerFormulaire }));
-    form.append(boutons);
+    const v = { nom: '', type: 'web', url: '', commande: '', ...depart }, champs = h('div', { style: 'display:grid;gap:13px' });
+    const choix = segments([['web', 'Adresse web'], ['commande', 'Commande']], v.type, type => { v.type = type; remplir(v, champs); });
+    choix.style.width = 'fit-content';
+    const form = h('form.formulaire', { onsubmit: ev => { ev.preventDefault(); enregistrer(v); } },
+      h('label', {}, 'Nom', h('input', { type: 'text', value: v.nom, placeholder: 'exa', id: 'champ-mcp-nom' })), choix, champs,
+      h('div', { style: 'display:flex;gap:8px;margin-top:6px' }, h('button.bouton.fort', { type: 'submit', text: 'Ajouter' }), h('button.bouton', { type: 'button', text: 'Annuler', onclick: effacerFormulaire })));
+    remplir(v, champs);
     racine.append(form);
     formulaire = form;
     form.scrollIntoView({ block: 'nearest' });
     form.querySelector('input').focus();
   }
 
-  function remplirFormulaire(v, form) {
-    // Champ Adresse (web)
-    if (v.type === 'web') {
-      form.append(h('label', {}, 'Adresse', h('input', { type: 'text', value: v.url, placeholder: 'https://mcp.exa.ai/mcp', 'aria-label': 'Adresse', id: 'champ-mcp-url' })));
-      form.append(h('label', {}, 'En-têtes', h('textarea', { value: v.entetes, placeholder: 'Cle-API=abc123', 'aria-label': 'En-têtes', id: 'champ-mcp-entetes' })));
-    }
-    // Champ Commande (commande)
-    else {
-      form.append(h('label', {}, 'Commande', h('input', { type: 'text', value: v.commande, placeholder: 'npx -y @playwright/mcp@latest', 'aria-label': 'Commande', id: 'champ-mcp-commande' })));
-      form.append(h('label', {}, 'Variables', h('textarea', { value: v.env, placeholder: 'NODE_PATH=/usr/bin\nPATH=/usr/local/bin', 'aria-label': 'Variables d\u2019environnement', id: 'champ-mcp-env' })));
-      form.append(h('p.avertir', { text: 'Cette commande sera lancée sur ton PC. N\u2019ajoute que des connecteurs de confiance.' }));
-    }
+  function remplir(v, champs) {
+    if (v.type === 'web') champs.replaceChildren(
+      h('label', {}, 'Adresse', h('input', { type: 'text', value: v.url, placeholder: 'https://mcp.exa.ai/mcp', id: 'champ-mcp-url' })),
+      h('label', {}, 'En-têtes, un par ligne (facultatif)', h('textarea', { placeholder: 'Authorization=Bearer ta-clé', id: 'champ-mcp-entetes' })));
+    else champs.replaceChildren(
+      h('label', {}, 'Commande', h('input', { type: 'text', value: v.commande, placeholder: 'npx -y @playwright/mcp@latest', id: 'champ-mcp-commande' })),
+      h('label', {}, 'Variables, une par ligne (facultatif)', h('textarea', { placeholder: 'NOM=valeur', id: 'champ-mcp-env' })),
+      h('p.avertir', { text: 'Cette commande sera lancée sur ton PC. N\u2019ajoute que des connecteurs de confiance.' }));
   }
 
   async function enregistrer(v) {
@@ -137,27 +120,13 @@ export function pageMcp(e, { h, appel, dire, reglages, segments }) {
         });
       }
       dire('Pris en compte au prochain message.');
-      await rouvrir();
       reglages('mcp');
     } catch (err) { dire(String(err)); }
   }
 
   // ---------- Exemples ----------
-  const exemples = h('div', { style: 'display:flex;gap:8px;margin-top:14px' });
-  exemples.append(h('button.bouton', { text: 'Exa', onclick: () => {
-    afficherFormulaire();
-    const v = { type: 'web', url: 'https://mcp.exa.ai/mcp', entetes: '', commande: '', env: '' };
-    document.getElementById('champ-mcp-nom').value = 'exa';
-    document.getElementById('champ-mcp-url').value = 'https://mcp.exa.ai/mcp';
-  }}));
-  exemples.append(h('button.bouton', { text: 'Playwright', onclick: () => {
-    afficherFormulaire();
-    const v = { type: 'commande', url: '', entetes: '', commande: 'npx -y @playwright/mcp@latest', env: '' };
-    document.getElementById('champ-mcp-nom').value = 'playwright';
-    document.getElementById('champ-mcp-commande').value = 'npx -y @playwright/mcp@latest';
-  }}));
-  racine.append(exemples);
+  for (const [nom, depart] of [['Exa : recherche', { nom: 'exa', url: 'https://mcp.exa.ai/mcp' }], ['Playwright : navigateur', { nom: 'playwright', type: 'commande', commande: 'npx -y @playwright/mcp@latest' }]])
+    actions.append(h('button.bouton', { text: nom, onclick: () => afficherFormulaire(depart) }));
 
-  // Initial draw
   dessinerListe();
 }

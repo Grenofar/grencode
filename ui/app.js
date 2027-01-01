@@ -413,7 +413,7 @@ function reglages(p = page) {
   d.replaceChildren(h('div.cadre', {}, h('nav', {}, h('b', { text: 'Paramètres' }), Object.entries(PAGES).map(([k, [n, i]]) => h('button', { html: ico(i) + n, 'aria-current': k === p ? 'page' : null, onclick: () => reglages(k) }))), corps));
   if (!d.open) d.showModal(); d.querySelector('[aria-current]').focus(); corps.append(h('button.icone.fermer', { html: ico('croix'), 'aria-label': 'Fermer', onclick: () => d.close() }), h('h2', { text: PAGES[p][0] })); PAGES[p][2](corps);
 }
-const segments = (opts, val, f) => { const s = h('div.segments'); s.append(...opts.map(([v, n]) => h('button', { text: n, 'aria-pressed': String(v === val), onclick: e => { [...s.children].forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); f(v); } }))); return s; };
+const segments = (opts, val, f) => { const s = h('div.segments'); s.append(...opts.map(([v, n]) => h('button', { type: 'button', text: n, 'aria-pressed': String(v === val), onclick: e => { [...s.children].forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget))); f(v); } }))); return s; };
 function apparence() { document.documentElement.dataset.theme = P.theme; document.documentElement.style.setProperty('--taille', P.taille + 'px'); document.body.classList.toggle('replie', P.replie); document.body.classList.toggle('sans-details', !P.details); }
 function pageGeneral(e) {
   const l = (n, d, x) => h('div.reglage', {}, h('div', {}, n, h('small', { text: d })), x), nm = Object.keys(P.masquees).length;
