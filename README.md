@@ -11,7 +11,10 @@ Une interface de bureau **légère** pour coder avec une **IA locale**. Rust et 
 - Suit le **contexte**, les **tokens par seconde** et le **temps** de chaque demande.
 - Montre chaque modification et **demande ton accord** avant d'agir, selon le mode choisi.
 - Prend tes messages **pendant le travail** : ils sont transmis dès la fin de l'action en cours.
-- Branche des **connecteurs MCP** : recherche, navigateur, base de données.
+- A un **navigateur intégré que l'IA pilote** : elle ouvre ton site, clique, lit les erreurs et vérifie ses corrections.
+- Affiche les **modifications**, les **fichiers** et un vrai **terminal** dans des onglets.
+- Fait regarder tes **images** par une IA qui les voit, si la tienne ne sait pas.
+- Branche des **connecteurs MCP** : recherche, base de données, outils maison.
 - Se met à jour **toute seule**, avec des versions signées.
 
 ## Installer
@@ -43,6 +46,16 @@ Ouvre **Paramètres → IA**. « Chercher sur ce PC » trouve les serveurs déj�
 
 Ta clé reste sur ton PC, dans un fichier lisible par toi seul. Avec un service en ligne, ton code lui est envoyé.
 
+## Le navigateur et l'IA
+Demande par exemple : « lance le site, ouvre-le et teste tous les boutons ». L'IA voit la page sous forme de texte : boutons numérotés, champs, erreurs JavaScript, images cassées, éléments cachés par un autre.
+
+- Elle **clique et écrit seulement sur les sites de ton PC** (`localhost`). Ailleurs, elle peut lire, pas agir.
+- Rien n'est gardé : ni cookies, ni historique.
+- L'appareil photo joint une image de la page à ton message.
+
+## Images
+Coche « Sait lire les images » pour une de tes IA. Quand tu glisses une image et que ton IA ne la voit pas, GrenCode te propose un **compte rendu** : il charge l'autre IA, elle décrit l'image, puis la tienne reprend la discussion. Sur mon PC, l'aller-retour prend environ **1 min 30**.
+
 ## Connecteurs MCP
 **Paramètres → Connecteurs**, puis une adresse web ou une commande. Ils sont partagés avec Qwen Code dans le terminal. Une commande MCP s'exécute sur ton PC : n'ajoute que des connecteurs de confiance.
 
@@ -51,7 +64,7 @@ Mesuré sur un seul PC, sous Debian 13 :
 
 | | RAM |
 |---|---|
-| GrenCode | environ 170 Mo |
+| GrenCode | environ 170 Mo, un peu plus avec une page ouverte |
 | Qwen Code | 125 à 290 Mo pendant le travail, puis fermé après 45 secondes de repos |
 
 GrenCode ne charge pas les pilotes graphiques : **la mémoire de la carte reste pour le modèle**.
@@ -69,6 +82,6 @@ Publier une version : change le numéro dans `src-tauri/Cargo.toml` et `tauri.co
 Jeune projet, testé sur **un seul PC**. Linux x86_64 seulement. Le mode de Qwen Code utilisé ici peut changer d'une version à l'autre : si une mise à jour casse quelque chose, ouvre un ticket.
 
 ## In English
-GrenCode is a lightweight Linux desktop app for coding with a **local AI**, inspired by Claude Code and powered by Qwen Code. It works with any OpenAI-compatible server (Ollama, LM Studio, llama.cpp, vLLM). The interface is in French for now.
+GrenCode is a lightweight Linux desktop app for coding with a **local AI**, inspired by Claude Code and powered by Qwen Code. It works with any OpenAI-compatible server (Ollama, LM Studio, llama.cpp, vLLM). The AI can drive a built-in browser to test your local site. The interface is in French for now.
 
-Licence [MIT](LICENSE).
+Licence [MIT](LICENSE). Le terminal utilise [xterm.js](https://xtermjs.org), sous licence MIT.
