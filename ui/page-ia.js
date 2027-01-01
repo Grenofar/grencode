@@ -113,7 +113,7 @@ export function pageIa(e, { P, h, appel, dire, garderVite, reglages, choisirIa, 
     // Images
     form.append(h('label.case', {}, h('input', { type: 'checkbox', checked: v.images, id: 'champ-images' }), 'Sait lire les images'));
     // Clé
-    form.append(h('label', {}, 'Clé (facultative)', h('input', { type: 'password', value: '', placeholder: 'facultative', 'aria-label': 'Clé API', id: 'champ-cle' })));
+    form.append(h('label', {}, 'Clé (facultative)', h('input', { type: 'password', value: '', placeholder: enEdit ? 'inchangée si vide' : '', 'aria-label': 'Clé API', id: 'champ-cle' })));
     // Commande
     form.append(h('label', {}, 'Commande de démarrage (facultative)', h('input', { type: 'text', value: v.commande, placeholder: 'llama-server -m modele.gguf --port 8080', 'aria-label': 'Commande de démarrage', id: 'champ-commande' })));
     // Boutons
