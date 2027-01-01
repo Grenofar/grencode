@@ -23,7 +23,7 @@ thread_local! { static NAV: RefCell<Option<Nav>> = const { RefCell::new(None) };
 #[derive(Default, Clone)]
 struct Etat { url: String, titre: String, charge: bool, erreur: String, code: u32, dialogues: VecDeque<String> }
 #[derive(Default)]
-pub struct Navigateur { etat: Mutex<Etat>, ia: Mutex<Option<Instant>>, accords: Mutex<HashMap<u64, (String, mpsc::Sender<bool>)>>, permis: Mutex<HashSet<String>> }
+pub struct Navigateur { etat: Mutex<Etat>, ia: Mutex<Option<Instant>>, accords: Mutex<HashMap<u64, (String, mpsc::Sender<bool>)>>, permis: Mutex<HashSet<String>>, libre: std::sync::atomic::AtomicBool }
 
 fn hote(url: &str) -> Option<String> {
     let r = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"))?;
@@ -100,11 +100,20 @@ fn creer(app: &AppHandle) -> Result<(), String> {
     vue.connect_title_notify(move |v| { a.state::<Navigateur>().etat.lock().unwrap().titre = v.title().map(Into::into).unwrap_or_default(); annoncer(&a, false); });
     // Un lien prévu pour une nouvelle fenêtre s'ouvre ici.
     vue.connect_create(|v, action| { if let Some(u) = action.clone().request().and_then(|r| r.uri()) { if adresse(&u).is_ok() { v.load_uri(&u); } } None });
-    vue.connect_decide_policy(|_, d, t| {
+    let a = app.clone();
+    vue.connect_decide_policy(move |_, d, t| {
         if t != PolicyDecisionType::NavigationAction { return false; }
         let u = d.downcast_ref::<NavigationPolicyDecision>().and_then(|d| d.navigation_action()).and_then(|a| a.request()).and_then(|r| r.uri()).unwrap_or_default();
         let bon = u.starts_with("http://") || u.starts_with("https://") || u == "about:blank" || u == "about:srcdoc" || u.starts_with("blob:") || u.starts_with("data:");
-        if !bon { d.ignore(); } !bon
+        if !bon { d.ignore(); return true; }
+        // Un clic de l'IA ne doit pas contourner l'accord demandé pour les sites externes.
+        let n = a.state::<Navigateur>();
+        let ia = n.ia.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(8)) && !n.libre.load(std::sync::atomic::Ordering::Relaxed);
+        if ia && hote(&u).is_some_and(|h| !de_ce_pc(&u) && !n.permis.lock().unwrap().contains(&h)) {
+            n.etat.lock().unwrap().dialogues.push_back(format!("lien externe bloqué : {u}. Pour y aller, utilise ouvrir : la personne donnera son accord."));
+            d.ignore(); return true;
+        }
+        false
     });
     vue.connect_permission_request(|_, p| { p.deny(); true });
     // Pendant que l'IA travaille, une boîte de dialogue ne doit pas la bloquer : on la note et on la ferme.
@@ -247,6 +256,7 @@ pub struct Contexte { pub session: String, pub mode: String, pub images: bool }
 
 fn lancer(app: &AppHandle, c: &Contexte, nom: &str, a: &Value) -> Result<Value, String> {
     let texte = |t: String| Ok(json!([{"type": "text", "text": t}]));
+    app.state::<Navigateur>().libre.store(c.mode == "yolo", std::sync::atomic::Ordering::Relaxed);
     *app.state::<Navigateur>().ia.lock().unwrap() = Some(Instant::now());
     if matches!(nom, "cliquer" | "ecrire") {
         let u = app.state::<Navigateur>().etat.lock().unwrap().url.clone();
