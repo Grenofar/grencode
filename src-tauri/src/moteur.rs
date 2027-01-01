@@ -79,7 +79,8 @@ pub fn moteur_arreter(m: State<Moteur>, ia: String) -> bool {
     let Ok(p) = ia::trouver(&lance.unwrap_or(ia)) else { return true };
     if commande_de(&p).is_none() { return true; }
     for _ in 0..40 {
-        if ia::interroger(&p).0 == Reponse::Absente { return true; }
+        // Le serveur ne répond plus avant d'avoir rendu la mémoire de la carte : on lui laisse un instant.
+        if ia::interroger(&p).0 == Reponse::Absente { std::thread::sleep(Duration::from_millis(1500)); return true; }
         std::thread::sleep(Duration::from_millis(200));
     }
     false

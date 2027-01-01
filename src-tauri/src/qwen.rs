@@ -8,6 +8,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+const CONSIGNE: &str = "GrenCode a un navigateur intégré, visible par la personne. Ses outils : mcp__navigateur__ouvrir, lire, cliquer, ecrire, defiler, naviguer, taille. Après avoir modifié une page web, lance son serveur en arrière-plan, ouvre-la et clique vraiment sur ce que tu as changé avant de dire que ça marche.";
 const REPOS: Duration = Duration::from_secs(45);
 
 struct Proc {
@@ -28,6 +29,14 @@ fn ecrire(p: &mut Proc, v: &Value) -> Result<(), String> {
 
 fn uuid_valide(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+fn repondre_mcp(app: AppHandle, session: String, v: Value, images: bool) {
+    std::thread::spawn(move || {
+        let r = crate::navigateur::mcp(&app, &v["request"]["message"], images);
+        let rep = json!({"type":"control_response","response":{"subtype":"success","request_id":v["request_id"],"response":{"subtype":"mcp_message","mcp_response":r}}});
+        if let Some(p) = app.state::<Sessions>().0.lock().unwrap().get_mut(&session) { let _ = ecrire(p, &rep); }
+    });
 }
 
 /// Cherche Qwen Code là où npm l'installe d'habitude, puis dans le terminal de la personne.
@@ -69,6 +78,7 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
         .args(["--approval-mode", mode, "--channel", "desktop"])
         .args(["-m", &modele])
         .arg("--include-directories").arg(crate::donnees().join("images"))
+        .args(["--append-system-prompt", CONSIGNE])
         .args([if reprise { "--resume" } else { "--session-id" }, id]);
     let cle = crate::ia::lire_cle(ia).unwrap_or_else(|| "local".to_string());
     let _ = std::fs::create_dir_all(crate::donnees().join("images"));
@@ -94,9 +104,14 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
         }
     });
     let (tx, rx) = mpsc::channel::<String>();
+    let (app_nav, id_nav, images) = (app.clone(), id.to_string(), prof["images"] == true);
     std::thread::spawn(move || {
         for l in BufReader::new(sortie).lines().map_while(Result::ok) {
             if l.starts_with("{\"type\":\"system\"") { continue; }
+            // Outils du navigateur intégré : l'app y répond elle-même.
+            if l.starts_with("{\"type\":\"control_request\"") && l.contains("\"mcp_message\"") {
+                if let Ok(v) = serde_json::from_str::<Value>(&l) { repondre_mcp(app_nav.clone(), id_nav.clone(), v, images); continue; }
+            }
             if tx.send(l).is_err() { break; }
         }
     });
@@ -152,7 +167,7 @@ pub fn envoyer(app: AppHandle, s: State<Sessions>, session: String, dossier: Str
     }
     if !m.contains_key(&session) {
         let mut p = lancer(&app, &session, &dossier, reprise, &mode, &ia)?;
-        ecrire(&mut p, &json!({"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}))?;
+        ecrire(&mut p, &json!({"type":"control_request","request_id":"init","request":{"subtype":"initialize","sdkMcpServers":{"navigateur":{"name":"navigateur"}}}}))?;
         m.insert(session.clone(), p);
     }
     let p = m.get_mut(&session).unwrap();

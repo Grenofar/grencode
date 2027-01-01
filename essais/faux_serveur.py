@@ -1,7 +1,8 @@
 """Faux serveur compatible OpenAI, pour essayer l'app sans vraie IA.
 
 python3 essais/faux_serveur.py PORT DOSSIER [CLE]
-Un message qui contient OUTIL crée DOSSIER/salut.txt ; ETAPES enchaîne des actions ; LONG écrit longtemps.
+Un message qui contient OUTIL crée DOSSIER/salut.txt ; ETAPES enchaîne des actions ; LONG écrit longtemps ;
+SUITE [["outil", {arguments}], ...] appelle ces outils dans l'ordre.
 """
 import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +23,8 @@ class Serveur(BaseHTTPRequestHandler):
         corps = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         if not self.permis(): return self.refuse(401)
         with open(DOSSIER + '/../recu.jsonl', 'a') as f: f.write(json.dumps(corps) + '\n')
+        if not corps.get("stream"):
+            b = json.dumps({"choices": [{"message": {"role": "assistant", "content": "Une boutique avec un bouton Payer caché."}}]}).encode(); self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         m = corps['messages']; dernier = m[-1]; texte = json.dumps(dernier, ensure_ascii=False); tout = json.dumps(m, ensure_ascii=False)
         self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.send_header('Connection', 'close'); self.end_headers()
         def ev(delta, fin=None, **k):
@@ -32,6 +35,8 @@ class Serveur(BaseHTTPRequestHandler):
             fin = 'stop'
             if 'ETAPES' in tout and 'pendant ton travail' not in tout and sum(x['role'] == 'tool' for x in m) < 6:
                 time.sleep(.6); outil('write_file', {'file_path': f'{DOSSIER}/etape{len(m)}.txt', 'content': 'x'}); fin = 'tool_calls'
+            elif (suite := next((x for x in reversed(m) if x['role'] == 'user' and 'SUITE [[' in json.dumps(x['content'])), None)) and (faits := sum(x['role'] == 'tool' for x in m[m.index(suite):])) < len(plan := json.JSONDecoder().raw_decode((c := suite['content'] if isinstance(suite['content'], str) else ' '.join(p.get('text', '') for p in suite['content']))[c.index('SUITE [[') + 6:])[0]):
+                outil(*plan[faits]); fin = 'tool_calls'
             elif dernier['role'] == 'user' and 'OUTIL' in texte:
                 ev({'role': 'assistant', 'content': 'Je crée le fichier.'}); outil('write_file', {'file_path': DOSSIER + '/salut.txt', 'content': 'bonjour\n'}); fin = 'tool_calls'
             elif dernier['role'] == 'user' and 'LONG' in texte:

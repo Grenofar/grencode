@@ -24,6 +24,7 @@ function ligne(s) {
   const codes = [];
   s = s.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, _b, c) => `\u0000${codes.push(c.trim()) - 1}\u0000`);
   s = esc(s)
+    .replace(/!\[([^\]]*)\]\([^)\s]+(?:\s+&quot;.*?&quot;)?\)/g, '<em>image : $1</em>')
     .replace(/!?\[([^\]]+)\]\((https?:\/\/[^\s)]+)(?:\s+&quot;.*?&quot;)?\)/g, '<a href="$2">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g, '$1<a href="$2">$2</a>')
     .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>')

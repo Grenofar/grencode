@@ -196,6 +196,33 @@ pub fn ia_detecter() -> Vec<Value> {
     fils.into_iter().filter_map(|f| f.join().ok().flatten()).collect()
 }
 
+/// Fait décrire une image par une IA qui sait les lire.
+#[tauri::command(async)]
+pub fn image_decrire(ia: String, chemin: String, question: String) -> Result<String, String> {
+    let p = trouver(&ia)?;
+    let genre = match chemin.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() { "png" => "png", "jpg" | "jpeg" => "jpeg", "webp" => "webp", "gif" => "gif", _ => return Err("Ce fichier n'est pas une image.".into()) };
+    let octets = fs::read(&chemin).map_err(|_| "L'image est introuvable.")?;
+    if octets.len() > 20_000_000 { return Err("L'image dépasse 20 Mo.".into()); }
+    let consigne = format!("Regarde cette image et écris un compte rendu précis en français, pour un développeur qui ne la voit pas. Donne : le type d'image, les textes visibles recopiés exactement, la disposition, les couleurs importantes, et tout ce qui semble cassé ou mal placé. N'invente rien : ce qui est illisible, dis-le. 15 lignes au maximum. Sa question : « {} »", question.chars().take(600).collect::<String>());
+    let mut corps = json!({"model": p["modele"], "max_tokens": 900, "temperature": 0.2, "chat_template_kwargs": {"enable_thinking": false},
+        "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": format!("data:image/{genre};base64,{}", crate::navigateur::base64(&octets))}}, {"type": "text", "text": consigne}]}]});
+    let url = format!("{}/chat/completions", p["url"].as_str().unwrap_or("").trim_end_matches('/'));
+    let envoyer = |c: &Value| {
+        let mut r = ureq::post(&url).timeout(std::time::Duration::from_secs(420));
+        if let Some(cle) = lire_cle(&ia) { r = r.set("Authorization", &format!("Bearer {cle}")); }
+        r.send_json(c.clone())
+    };
+    let r = match envoyer(&corps) {
+        // Certains serveurs refusent l'option propre à llama.cpp.
+        Err(ureq::Error::Status(400 | 422, _)) => { corps.as_object_mut().unwrap().remove("chat_template_kwargs"); envoyer(&corps) }
+        r => r,
+    };
+    let v: Value = r.map_err(|e| match e { ureq::Error::Status(n, _) => format!("L'IA n'a pas pu lire l'image (erreur {n}). Sait-elle vraiment lire les images ?"), _ => "L'IA n'a pas répondu pour cette image.".into() })?.into_json().map_err(|e| e.to_string())?;
+    let t = v["choices"][0]["message"]["content"].as_str().unwrap_or("");
+    let t = t.rsplit("</think>").next().unwrap_or(t).trim();
+    if t.is_empty() { Err("L'IA n'a rien écrit sur cette image.".into()) } else { Ok(t.to_string()) }
+}
+
 #[cfg(test)]
 #[path = "../../essais/ia.rs"]
 mod essais;

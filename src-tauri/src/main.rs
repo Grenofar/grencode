@@ -2,12 +2,15 @@
 // Qwen Code (Node) n'est lancé que pendant une demande, puis fermé après un court repos.
 mod discussions;
 mod moteur;
+mod navigateur;
 mod qwen;
+mod volet;
 mod ia;
 mod maj;
 mod mcp;
 
 use serde_json::{json, Value};
+use tauri::Manager;
 use std::{fs, path::PathBuf, process::Command};
 
 /// Commande sans nos réglages de rendu : ils casseraient les jeux ou navigateurs lancés ensuite.
@@ -141,8 +144,11 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(qwen::Sessions::default())
         .manage(moteur::Moteur::default())
+        .manage(navigateur::Navigateur::default())
+        .manage(volet::Terminaux::default())
         .setup(|app| {
             qwen::surveiller(app.handle().clone());
+            if let Some(f) = app.get_webview_window("main") { navigateur::preparer(&f); }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -152,7 +158,10 @@ fn main() {
             discussions::mesure_ajouter, discussions::mesures,
             moteur::moteur_etat, moteur::moteur_demarrer, moteur::moteur_arreter, moteur::moteur_journal, moteur::memoire,
             qwen::envoyer, qwen::controler,
-            ia::cle_ecrire, ia::ia_detecter,
+            navigateur::nav_aller, navigateur::nav_action, navigateur::nav_placer, navigateur::nav_photo,
+            volet::modifications, volet::fichiers_lister, volet::fichier_lire, volet::serveurs,
+            volet::terminal_ouvrir, volet::terminal_ecrire, volet::terminal_taille, volet::terminal_fermer,
+            ia::cle_ecrire, ia::ia_detecter, ia::image_decrire,
             maj::maj_chercher, maj::maj_installer, maj::maj_redemarrer,
             mcp::mcp_lister, mcp::mcp_ajouter, mcp::mcp_retirer, mcp::mcp_activer
         ])
@@ -160,6 +169,7 @@ fn main() {
         .expect("démarrage impossible");
     app.run(|h, e| {
         if let tauri::RunEvent::Exit = e {
+            volet::tout_fermer(h);
             qwen::tout_fermer(h);
         }
     });

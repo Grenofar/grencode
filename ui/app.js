@@ -1,4 +1,5 @@
 import { md, esc, colorer } from './md.js';
+import { creerVolet } from './volet.js';
 import { pageIa } from './page-ia.js';
 import { pageMcp } from './page-mcp.js';
 import { pageMaj, chercherMaj } from './page-maj.js';
@@ -6,6 +7,8 @@ const T = window.__TAURI__, appel = T.core.invoke, $ = s => document.querySelect
 
 // ---------- Petits outils ----------
 const TRACES = {
+  panneauD: 'M4 5h16v14H4zM14.500 5v14', plein: 'M14 4h6v6M20 4l-6.500 6.500M10 20H4v-6M4 20l6.500-6.500', modifs: 'M4 4h16v16H4zM12 7.500v5M9.500 10h5M9.500 15.500h5', serveur: 'M4 5h16v5.500H4zM4 13.500h16V19H4zM7.500 7.800h.01M7.500 16.300h.01', lecture: 'M8 5.500v13l10.500-6.500z',
+  recharge: 'M19.500 12a7.500 7.500 0 1 1-2.200-5.300M19.500 4v4.500H15', telephone: 'M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15A1.500 1.500 0 0 1 16 21H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3M11 18h2', photo: 'M4 8h3.500L9 5.500h6L16.500 8H20v11H4zM12 16.500a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400', externe: 'M14 4h6v6M20 4l-9 9M18 14v5H5V6h5', oeil: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
   menu: 'M4 7h16M4 12h11M4 17h16', gauche: 'M14.5 6l-6 6 6 6', droite: 'M9.5 6l6 6-6 6', portable: 'M6 5.5h12V15H6zM6 15l-2.5 3.5h17L18 15', cube: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9', code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.7 5l-3.4 14', bulles: 'M7 16l-3.5 2 1-4A6.5 6.5 0 1 1 7 16M14 19.5a6 6 0 0 0 3 .3l3.500 1.700-1-3.500a6 6 0 0 0-1-8',
   nouveau: 'M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M10 14l.8-3.300L18.300 3.200a1.700 1.700 0 0 1 2.500 2.500L13.300 13.200z', ouvert: 'M3 18V7a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2V11M3 18l2.600-6a1.600 1.600 0 0 1 1.500-1H21.500l-2.800 6.600a2 2 0 0 1-1.900 1.300H4a1 1 0 0 1-1-.9', details: 'M4 5h16v14H4zM8 9.500h.01M11 9.500h5M8 14.500h.01M11 14.500h5', note: 'M5 4h14v10l-5 6H5zM14 20v-6h5', prise: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4', reduire: 'M7 16h10', agrandir: 'M8 8h8v8H8z',
   branche: 'M7 4v11M7 15a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M17 4a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5M17 9c0 4-4 4.500-8 6.500', rond: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16', fait: 'M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17M8.300 12.300l2.500 2.500 4.800-5.300', arc: 'M12 4a8 8 0 1 0 8 8', horloge: 'M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17M12 7.500V12l3 2', eclair: 'M13 3L5 14h6l-1 7 8-11h-6z',
@@ -36,6 +39,7 @@ function dire(t) { const d = h('div', { text: t }); $('#annonces').append(d); se
 const copier = async t => { try { await navigator.clipboard.writeText(t); } catch { const a = h('textarea'); a.value = t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); } };
 
 // ---------- État ----------
+let volet = null;
 let P = { theme: 'sombre', taille: 15, mode: 'auto', ias: [], ia: null, vue: 'code', noms: {}, masquees: {}, dossiers: [], replis: {}, dossier: null, replie: false, details: true };
 const S = { liste: [], conv: new Map(), id: null, moteur: { etat: 'arrete' }, DISC: '', pieces: [], brouillons: {}, plus: {}, passe: [], futur: [] };
 const garderVite = () => { clearTimeout(ecriture); return appel('etat_ecrire', { etat: P }).catch(e => dire('Réglages non enregistrés : ' + e)); };
@@ -125,7 +129,7 @@ function historique(c, L, mes) {
   let t = null; const outils = new Map();
   for (const m of L) {
     const ts = Date.parse(m.ts);
-    if (m.r === 'u') { t = { demande: sansRelais(m.t), items: [], debut: ts, fin: ts, ecrits: 0, fini: true, gen: 0 }; c.tours.push(t); continue; }
+    if (m.r === 'u') { const dem = separer(m.t); t = { demande: dem.texte, items: dem.items, debut: ts, fin: ts, ecrits: 0, fini: true, gen: 0 }; c.tours.push(t); continue; }
     if (!t) continue; t.fin = ts;
     if (m.r === 'a') {
       t.ecrits += m.ecrits || 0; if (m.lus) { t.ctx = c.ctx = m.lus + (m.ecrits || 0); } if (m.fenetre) c.fenetre = m.fenetre;
@@ -139,54 +143,73 @@ function historique(c, L, mes) {
 // Qwen Code ne lit pas un message pendant son travail. On attend la fin de l'action en cours, puis on lui passe la main avec le message.
 const RELAIS = '[Message envoyé pendant ton travail : tiens-en compte, puis termine la demande en cours.]\n\n';
 const sansRelais = t => (t || '').startsWith(RELAIS) ? t.slice(RELAIS.length) : t;
+// Quand l'IA choisie ne voit pas les images, une autre les regarde et écrit un compte rendu, placé devant le message.
+const EST_IMAGE = /\.(png|jpe?g|webp|gif)$/i, RAPPORT = /^\[Compte rendu de l'image ([^\]\n]*)\]\n([\s\S]*?)\n\[Fin du compte rendu\]\n\n/;
+const rapport = (image, texte) => `[Compte rendu de l'image ${image.replace(/[\]\n]/g, ' ')}]\n${texte.replaceAll('[Fin du compte rendu]', '')}\n[Fin du compte rendu]\n\n`;
+const etapeImage = (image, res) => ({ k: 'outil', nom: 'compte_rendu', args: { image }, res, ok: true });
+function separer(t) { const items = []; let m; t = sansRelais(t); while ((m = t.match(RAPPORT))) { items.push(etapeImage(m[1], m[2])); t = t.slice(m[0].length); } return { texte: t, items }; }
+const iaImages = () => P.ias.find(i => i.images);
+const aveugle = () => S.pieces.some(p => EST_IMAGE.test(p)) && iaChoisie() && !iaChoisie().images;
+async function regarder(c, t, images, question) {
+  const v = iaImages(); let texte = ''; t.regarde = v.id; t.etape = `Charge ${v.nom}`;
+  if (!await pret(t, v.id)) { if (t.coupe) return ''; throw `${v.nom} ne démarre pas. Ferme les jeux et le navigateur, puis réessaie.`; }
+  for (const i of images) { if (t.coupe) break; t.etape = 'Regarde l’image'; const r = await appel('image_decrire', { ia: v.id, chemin: i, question }); t.items.push(etapeImage(base(i), r)); if (c.id === S.id) dessinerTour(t); texte += rapport(base(i), `Fichier : ${i}\n${r}`); }
+  t.regarde = null; t.etape = 'Reprend la discussion'; return texte;
+}
 function relayer(c) {
   const t = c.tour; if (!t || t.relais || t.coupe || !t.parti) return; t.relais = true; t.etape = 'Prend en compte ton message'; attente();
   appel('controler', { session: c.id, message: { type: 'control_request', request_id: crypto.randomUUID(), request: { subtype: 'interrupt' } } }).catch(() => finir(c));
 }
-async function envoyer() {
+async function envoyer(regard = false) {
   const c = cur(), txt = $('#texte').value.trim(); if (!txt && !S.pieces.length) return;
   if (!iaChoisie()) { dire('Ajoute d’abord une IA.'); return reglages('ia'); }
   if (!c.dossier) { await choisirDossier(); return; }
-  const demande = [txt, ...S.pieces.map(p => '@' + p.replace(/ /g, '\\ '))].filter(Boolean).join('\n');
-  const img = S.pieces.some(p => /\.(png|jpe?g|webp|gif)$/i.test(p));
-  if (img && !iaChoisie()?.images) { dire('Pour montrer une image, choisis une IA qui sait lire les images, sous la zone de saisie.'); return; }
+  let images = [];
+  if (aveugle()) {
+    if (!regard) { attente(); $('#attente .fort')?.focus(); return; }
+    if ([...S.conv.values()].some(x => x.tour)) return dire('Attends la fin de la réponse en cours pour montrer une image.');
+    images = S.pieces.filter(p => EST_IMAGE.test(p));
+  }
+  const demande = [txt || (images.length ? 'Regarde cette image et aide-moi.' : ''), ...S.pieces.filter(p => !images.includes(p)).map(p => '@' + p.replace(/ /g, '\\ '))].filter(Boolean).join('\n');
   $('#texte').value = ''; S.pieces = []; delete S.brouillons[c.id]; pieces(); ajuster();
   if (c.tour) { c.file.push(demande); attente(); return; }
-  partir(c, demande);
+  partir(c, demande, false, images);
 }
-async function partir(c, demande, relais) {
+async function partir(c, demande, relais, images = []) {
   const t = c.tour = { demande, items: [], debut: Date.now(), ecrits: 0, gen: 0, car: 0, etape: 'Démarrage' }; c.tours.push(t); c.date = Date.now(); if (!c.titre) c.titre = demande.split('\n')[0].slice(0, 90);
   if (!S.liste.some(s => s.id === c.id)) S.liste.unshift({ id: c.id, dossier: c.dossier, titre: c.titre, date: c.date });
   if (c.id === S.id) { tout(); versBas(true); } else dessinerListe();
   battre();
   try {
+    const vu = images.length ? await regarder(c, t, images, demande) : '';
+    if (t.coupe) return finir(c);
     if (!await pret(t)) throw await raisonEchec();
     if (t.coupe) return finir(c);
     t.etape = 'Lecture'; t.parti = true;
-    await appel('envoyer', { session: c.id, dossier: c.dossier, texte: relais ? RELAIS + demande : demande, reprise: !c.neuve, mode: P.mode, ia: P.ia }); c.neuve = false;
-  } catch (e) { t.items.push({ k: 'erreur', t: String(e) }); finir(c); }
+    await appel('envoyer', { session: c.id, dossier: c.dossier, texte: (relais ? RELAIS : '') + vu + demande, reprise: !c.neuve, mode: P.mode, ia: P.ia }); c.neuve = false;
+  } catch (e) { if (!t.coupe) t.items.push({ k: 'erreur', t: String(e) }); finir(c); }
 }
-async function etatMoteur() { S.moteur = await appel('moteur_etat', { ia: P.ia || '' }).catch(() => ({ etat: 'arrete' })); dessinerModele(); return S.moteur; }
+async function etatMoteur(ia = P.ia) { S.moteur = await appel('moteur_etat', { ia: ia || '' }).catch(() => ({ etat: 'arrete' })); dessinerModele(); return S.moteur; }
 async function raisonEchec() {
   const p = iaChoisie(); if (!p) return 'Aucune IA choisie.';
   if (S.moteur.etat === 'charge') return 'L’IA charge encore : réessaie dans un instant.';
   if (!p.commande) return `${p.nom} ne répond pas à l’adresse ${p.url}. Vérifie qu’elle est lancée.`;
   return `${p.nom} ne démarre pas.\n${await appel('moteur_journal').catch(() => '')}`;
 }
-async function pret(t) {
-  const p = iaChoisie(); let e = await etatMoteur();
+async function pret(t, id = P.ia) {
+  const p = P.ias.find(i => i.id === id); let e = await etatMoteur(id);
   // Une autre IA lancée par l'app occupe la mémoire : on l'arrête d'abord.
-  if (e.lance && e.lance !== P.ia) { if (t) t.etape = 'Change d’IA'; if (!await appel('moteur_arreter', { ia: e.lance })) throw 'L’ancienne IA reste chargée : un autre programme l’utilise.'; e = await etatMoteur(); }
+  if (e.lance && e.lance !== id) { if (t) t.etape = 'Change d’IA'; if (!await appel('moteur_arreter', { ia: e.lance })) throw 'L’ancienne IA reste chargée : un autre programme l’utilise.'; e = await etatMoteur(id); }
   if (e.etat === 'cle') throw 'La clé de cette IA est refusée. Vérifie-la dans Paramètres, IA.';
-  if (e.etat === 'pret') { await appel('moteur_demarrer', { ia: P.ia }).catch(() => {}); return true; }
+  if (e.etat === 'pret') { await appel('moteur_demarrer', { ia: id }).catch(() => {}); return true; }
   if (!p?.commande && e.etat !== 'charge') return false;
-  if (t) t.etape = 'Chargement de l’IA'; await appel('moteur_demarrer', { ia: P.ia }); S.moteur = { ...S.moteur, etat: 'charge' }; dessinerModele();
-  for (let i = 0, mort = 0; i < 240; i++) { await new Promise(r => setTimeout(r, 1000)); const s = (await etatMoteur()).etat; if (s === 'pret') return true; mort = s === 'arrete' ? mort + 1 : 0; if (mort > 25 || t?.coupe) return !!t?.coupe; }
+  if (t) t.etape = 'Chargement de l’IA'; await appel('moteur_demarrer', { ia: id }); S.moteur = { ...S.moteur, etat: 'charge' }; dessinerModele();
+  for (let i = 0, mort = 0; i < 240; i++) { await new Promise(r => setTimeout(r, 1000)); const s = (await etatMoteur(id)).etat; if (s === 'pret') return true; mort = s === 'arrete' ? mort + 1 : 0; if (mort > 25 || t?.coupe) return !!t?.coupe; }
   return false;
 }
 function arreter() {
   const c = cur(), t = c?.tour; if (!t) return; t.coupe = true; c.file = []; attente();
-  if (!t.parti) return; t.etape = 'Arrêt';
+  if (!t.parti) { if (t.regarde) { t.etape = 'Arrêt'; appel('moteur_arreter', { ia: t.regarde }); } return; } t.etape = 'Arrêt';
   appel('controler', { session: c.id, message: { type: 'control_request', request_id: crypto.randomUUID(), request: { subtype: 'interrupt' } } }).catch(() => finir(c));
 }
 function finir(c) {
@@ -195,6 +218,7 @@ function finir(c) {
   if (t.coupe) t.items.push({ k: 'note', t: 'Arrêté.' });
   if (t.ecrits) appel('mesure_ajouter', { mesure: { s: c.id, i: c.tours.indexOf(t), duree: t.duree, gen: t.gen, mes: t.mes, ecrits: t.ecrits, fin: t.fin } }).catch(() => {});
   if (c.id === S.id) { dessinerTour(t); bouton(); dessinerContexte(); dessinerDetails(); } else { c.nonlu = true; dire('Terminé : ' + titreDe(c)); }
+  if (c.id === S.id) volet?.actualiser();
   dessinerListe(); if (c.file.length) { const n = c.file.join('\n\n'); c.file = []; attente(); partir(c, n, t.relais); }
 }
 
@@ -233,6 +257,7 @@ async function repondre(c, i, ok, reponses) {
 
 // ---------- Dessin de la conversation ----------
 const OUTILS = {
+  compte_rendu: ['oeil', 'Regarde l’image', a => a.image], mcp__navigateur__ouvrir: ['web', 'Ouvre', a => a.url], mcp__navigateur__lire: ['web', 'Lit la page', () => ''], mcp__navigateur__cliquer: ['web', 'Clique sur l’élément', a => a.ref], mcp__navigateur__ecrire: ['web', 'Écrit dans la page', a => a.texte], mcp__navigateur__defiler: ['web', 'Se déplace dans la page', a => a.vers], mcp__navigateur__naviguer: ['web', 'Navigue', a => a.action], mcp__navigateur__taille: ['web', 'Affiche en taille', a => a.ecran], mcp__navigateur__voir: ['oeil', 'Regarde la page', () => ''],
   read_file: ['lire', 'Lit', a => base(a.file_path || a.absolute_path)], write_file: ['ecrire', 'Écrit', a => base(a.file_path)], edit: ['ecrire', 'Modifie', a => base(a.file_path)], run_shell_command: ['terminal', 'Lance', a => a.description || a.command], grep_search: ['loupe', 'Cherche', a => a.pattern], glob: ['loupe', 'Cherche des fichiers', a => a.pattern],
   list_directory: ['dossier', 'Parcourt', a => base(a.path)], web_fetch: ['web', 'Lit la page', a => a.url], mcp__exa__web_search_exa: ['web', 'Cherche sur Internet', a => a.query], mcp__exa__web_fetch_exa: ['web', 'Lit la page', a => (a.urls || []).join(', ')], ask_user_question: ['bulle', 'Te pose une question', () => ''], tool_search: ['outil', 'Prépare un outil', a => a.query], agent: ['outil', 'Délègue', a => a.description], skill: ['outil', 'Utilise la compétence', a => a.skill], todo_write: ['coche', 'Met à jour son plan', () => '']
 };
@@ -260,9 +285,9 @@ function ligneEtape(i) {
 }
 const pl = (n, un, des) => n === 1 ? un : `${n} ${des}`;
 function resumer(G) {
-  const n = {}, noms = {}; for (const i of G) { const k = i.k === 'pense' ? 'p' : { run_shell_command: 'c', read_file: 'l', edit: 'm', write_file: 'm', web_fetch: 'w', mcp__exa__web_fetch_exa: 'w', mcp__exa__web_search_exa: 's', grep_search: 'r', glob: 'r', list_directory: 'r' }[i.nom] || 'o'; n[k] = (n[k] || 0) + 1; if (i.nom) noms[k] = decrire(i.nom, i.args)[2]; }
+  const n = {}, noms = {}; for (const i of G) { const k = i.k === 'pense' ? 'p' : { run_shell_command: 'c', read_file: 'l', edit: 'm', write_file: 'm', web_fetch: 'w', mcp__exa__web_fetch_exa: 'w', mcp__exa__web_search_exa: 's', grep_search: 'r', glob: 'r', list_directory: 'r', compte_rendu: 'i' }[i.nom] || (i.nom?.startsWith('mcp__navigateur__') ? 'n' : 'o'); n[k] = (n[k] || 0) + 1; if (i.nom) noms[k] = decrire(i.nom, i.args)[2]; }
   const uns = k => new Set(G.filter(i => (k === 'm' ? modif(i) : i.nom === 'read_file')).map(i => i.args?.file_path || i.args?.absolute_path)).size || n[k];
-  const r = [n.c && 'exécuté ' + pl(n.c, '1 commande', 'commandes'), n.m && (uns('m') === 1 ? 'modifié ' + noms.m : `modifié ${uns('m')} fichiers`), n.l && (uns('l') === 1 ? 'lu ' + noms.l : `lu ${uns('l')} fichiers`), n.r && 'cherché dans le projet', n.s && 'cherché sur Internet', n.w && 'lu ' + pl(n.w, '1 page web', 'pages web'), n.o && 'utilisé ' + pl(n.o, '1 outil', 'outils')].filter(Boolean).join(', ') || 'réflexion';
+  const r = [n.c && 'exécuté ' + pl(n.c, '1 commande', 'commandes'), n.m && (uns('m') === 1 ? 'modifié ' + noms.m : `modifié ${uns('m')} fichiers`), n.l && (uns('l') === 1 ? 'lu ' + noms.l : `lu ${uns('l')} fichiers`), n.r && 'cherché dans le projet', n.i && 'regardé ' + pl(n.i, '1 image', 'images'), n.n && 'utilisé le navigateur', n.s && 'cherché sur Internet', n.w && 'lu ' + pl(n.w, '1 page web', 'pages web'), n.o && 'utilisé ' + pl(n.o, '1 outil', 'outils')].filter(Boolean).join(', ') || 'réflexion';
   return r[0].toUpperCase() + r.slice(1);
 }
 function dessinGroupe(c, G) {
@@ -366,6 +391,9 @@ function mesureVive(c, t, v, n) { if (!P.details || !vives.t?.isConnected) retur
 function bouton() { const occ = !!cur()?.tour, plein = $('#texte').value.trim() || S.pieces.length, b = $('#envoyer'); indice(); b.innerHTML = ico(occ && !plein ? 'stop' : 'fleche'); b.disabled = !occ && !plein; b.classList.toggle('pret', !!plein); b.classList.toggle('stop', occ && !plein); b.title = occ && !plein ? 'Arrêter (Échap)' : occ ? 'Transmettre pendant le travail (Entrée)' : 'Envoyer (Entrée)'; b.setAttribute('aria-label', b.title); }
 function attente() {
   const c = cur(), n = c?.file.length, t = c?.tour;
+  const v = !n && aveugle() && iaImages();
+  if (!n && aveugle()) return $('#attente').replaceChildren(h('span.long', { text: v ? `Ton IA ne voit pas les images. ${v.nom} peut regarder celle-ci et écrire un compte rendu, puis la discussion reprend comme avant. Ça prend environ 1 minute.` : 'Ton IA ne voit pas les images. Ajoute une IA qui sait les lire.' }),
+    h('button.bouton.fort', { type: 'button', text: v ? 'Faire le compte rendu' : 'Ajouter une IA', onclick: () => v ? envoyer(true) : reglages('ia') }), h('button.bouton', { type: 'button', text: 'Retirer l’image', onclick: () => { S.pieces = S.pieces.filter(p => !EST_IMAGE.test(p)); pieces(); } }));
   $('#attente').replaceChildren(...(n ? [h('span', { text: `${t?.relais ? 'Transmis à l’IA' : 'Après l’action en cours'} : ${c.file.join(' · ')}`, title: c.file.join('\n') }), !t?.relais && h('button.bouton', { text: 'Envoyer maintenant', title: 'Interrompt l’action en cours', onclick: () => relayer(c) }), !t?.relais && h('button.bouton', { text: 'Annuler', onclick: () => { $('#texte').value = [...c.file, $('#texte').value].filter(Boolean).join('\n'); c.file = []; attente(); ajuster(); } })].filter(Boolean) : []));
 }
 function dessinerModele() {
@@ -378,16 +406,16 @@ function choix() {
   const c = cur(), [n] = MODES[P.mode], m = $('#mode'), d = $('#dossier'); m.innerHTML = ico('bouclier') + `<span>${n}</span>`; m.classList.toggle('risque', P.mode === 'yolo');
   d.hidden = P.vue === 'chat'; d.innerHTML = ico('cube') + `<span>${esc(c.dossier ? base(c.dossier) : 'Choisir un dossier')}</span>`; d.title = c.dossier || ''; d.disabled = c.tours.length > 0;
 }
-function pieces() { $('#pieces').replaceChildren(...S.pieces.map((p, n) => h('span.piece', { title: p }, base(p), h('button', { type: 'button', html: ico('croix'), 'aria-label': 'Retirer ' + base(p), onclick: () => { S.pieces.splice(n, 1); pieces(); } })))); bouton(); }
+function pieces() { $('#pieces').replaceChildren(...S.pieces.map((p, n) => h('span.piece', { title: p }, base(p), h('button', { type: 'button', html: ico('croix'), 'aria-label': 'Retirer ' + base(p), onclick: () => { S.pieces.splice(n, 1); pieces(); } })))); bouton(); attente(); }
 const indice = () => { $('#texte').placeholder = cur()?.tour ? 'Ajoute une précision, l’IA en tiendra compte' : P.vue === 'chat' ? 'Écris ton message' : 'Décris ce que tu veux faire'; };
 function ajuster() { const t = $('#texte'); t.style.height = 'auto'; if (t.value && t.clientWidth) t.style.height = t.scrollHeight + 'px'; bouton(); }
 let largeur = 0; new ResizeObserver(() => { const l = $('#texte').clientWidth; if (l !== largeur) { largeur = l; ajuster(); } }).observe($('#texte'));
-function tout() { document.body.classList.remove('ouvert'); dessinerListe(); dessinerTitre(); choix(); dessinerFil(); dessinerContexte(); attente(); pieces(); ajuster(); dessinerDetails(); $('#bas').hidden = true; }
+function tout() { document.body.classList.remove('ouvert'); dessinerListe(); dessinerTitre(); choix(); dessinerFil(); dessinerContexte(); attente(); pieces(); ajuster(); dessinerDetails(); volet?.actualiser(); $('#bas').hidden = true; }
 
 // ---------- Menus ----------
 function menu(ancre, items) {
   const m = $('#menu'); if (!m.hidden && m._a === ancre) return fermerMenu(); m._a = ancre;
-  m.replaceChildren(...items.map(i => i ? h('button', { role: 'menuitem', onclick: () => { fermerMenu(); i[2](); } }, h('span', {}, i[0], i[1] ? h('small', { text: i[1] }) : null), i[3] ? h('span', { html: ico('coche'), style: 'flex:none' }) : null) : h('hr')));
+  m.replaceChildren(...items.map(i => i ? h('button', { role: 'menuitem', onclick: () => { fermerMenu(); i[2](); } }, h('span', {}, i[0], i[1] && !/^Ctrl \+/.test(i[1]) ? h('small', { text: i[1] }) : null), /^Ctrl \+/.test(i[1]) ? h('em', { text: i[1].replace(/ /g, '') }) : null, i[3] ? h('span', { html: ico('coche'), style: 'flex:none' }) : null) : h('hr')));
   m.hidden = false; const a = ancre.getBoundingClientRect(), r = m.getBoundingClientRect(); m.style.left = Math.max(8, Math.min(a.left, innerWidth - r.width - 8)) + 'px'; m.style.top = Math.max(8, a.bottom + r.height + 8 > innerHeight ? a.top - r.height - 6 : a.bottom + 6) + 'px'; m.querySelector('button').focus();
 }
 function fermerMenu() { const m = $('#menu'); if (m.hidden) return; m.hidden = true; m._a?.isConnected && m._a.focus(); }
@@ -444,7 +472,7 @@ async function pageMemoire(e) {
     await new Promise(r => setTimeout(r, 3000));
   }
 }
-function pageTouches(e) { e.append(h('div.touches', {}, [['Entrée', 'Envoyer, même pendant que l’IA travaille'], ['Maj + Entrée', 'Aller à la ligne'], ['Échap', 'Arrêter la réponse en cours'], ['Ctrl + N', 'Nouvelle session'], ['Ctrl + K', 'Rechercher une discussion'], ['Ctrl + B', 'Afficher ou masquer les discussions'], ['Ctrl + J', 'Afficher ou masquer les détails'], ['Ctrl + V', 'Coller une image copiée'], ['Ctrl + ,', 'Ouvrir les paramètres']].flatMap(([k, t]) => [h('span', {}, h('kbd', { text: k })), h('span', { text: t })]))); }
+function pageTouches(e) { e.append(h('div.touches', {}, [['Entrée', 'Envoyer, même pendant que l’IA travaille'], ['Maj + Entrée', 'Aller à la ligne'], ['Échap', 'Arrêter la réponse en cours'], ['Ctrl + N', 'Nouvelle session'], ['Ctrl + K', 'Rechercher une discussion'], ['Ctrl + L', 'Ouvrir le navigateur'], ['Ctrl + Maj + D', 'Voir les modifications'], ['Ctrl + Maj + F', 'Voir les fichiers'], ['Ctrl + ²', 'Ouvrir le terminal'], ['Ctrl + B', 'Afficher ou masquer les discussions'], ['Ctrl + J', 'Afficher ou masquer les détails'], ['Ctrl + V', 'Coller une image copiée'], ['Ctrl + ,', 'Ouvrir les paramètres']].flatMap(([k, t]) => [h('span', {}, h('kbd', { text: k })), h('span', { text: t })]))); }
 
 // ---------- Événements ----------
 document.querySelectorAll('[data-i]').forEach(e => e.insertAdjacentHTML('afterbegin', ico(e.dataset.i)));
@@ -460,7 +488,15 @@ document.querySelectorAll('.bascule button').forEach(b => b.onclick = () => { if
 $('#saisie').onsubmit = e => { e.preventDefault(); cur().tour && !$('#texte').value.trim() && !S.pieces.length ? arreter() : envoyer(); };
 $('#texte').oninput = ajuster; $('#texte').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); envoyer(); } };
 $('#texte').onpaste = async e => { const f = [...e.clipboardData?.files || []].find(f => f.type.startsWith('image/')); if (!f) return; e.preventDefault(); try { S.pieces.push(await appel('image_enregistrer', { octets: [...new Uint8Array(await f.arrayBuffer())], ext: { 'image/jpeg': 'jpg' }[f.type] || f.type.split('/')[1] })); pieces(); } catch (x) { dire(String(x)); } };
-$('#joindre').onclick = async () => { const f = await T.dialog.open({ multiple: true, title: 'Joindre des fichiers', defaultPath: cur().dossier || undefined }).catch(e => dire(String(e))); if (f) { S.pieces.push(...[f].flat()); pieces(); } };
+const joindre = async () => { const f = await T.dialog.open({ multiple: true, title: 'Joindre des fichiers', defaultPath: cur().dossier || undefined }).catch(e => dire(String(e))); if (f) { S.pieces.push(...[f].flat()); pieces(); } };
+const joindreChemin = f => { if (!S.pieces.includes(f)) S.pieces.push(f); pieces(); $('#texte').focus(); };
+// Fichiers écrits par l'IA dans cette session, pour les dossiers sans Git.
+function modifsSession() {
+  const f = new Map(); for (const t of cur()?.tours || []) for (const i of t.items) if (modif(i) && i.ok !== false) { const d = differences(i.args), c = i.args.file_path || '?', a = f.get(c) || { chemin: c, etat: 'modifié', plus: 0, moins: 0, diff: [] }; a.plus += d.plus; a.moins += d.moins; a.diff.push('@@ modification @@', ...d.l.map(([x, l]) => (x === 'aj' ? '+' : x === 're' ? '-' : ' ') + l)); f.set(c, a); }
+  return [...f.values()].map(x => ({ ...x, diff: x.diff.join('\n') }));
+}
+volet = creerVolet({ P, h, ico, md, colorer, appel, dire, garder, menu, copier, modifsSession, ecouter: T.event.listen, dossier: () => cur()?.dossier, montrerImage: joindreChemin, joindre: joindreChemin });
+$('#joindre').onclick = e => menu(e.currentTarget, [['Joindre un fichier ou une image', 'Tu peux aussi le glisser ici', joindre], ['Navigateur intégré', 'Ton IA peut l’ouvrir et s’y déplacer', () => volet.ouvrir('nav')], null, ['Connecteurs MCP', 'Donner d’autres outils à ton IA', () => reglages('mcp')]]);
 T.event.listen('tauri://drag-enter', () => $('#saisie').classList.add('depot')); T.event.listen('tauri://drag-leave', () => $('#saisie').classList.remove('depot'));
 T.event.listen('tauri://drag-drop', e => { $('#saisie').classList.remove('depot'); S.pieces.push(...e.payload.paths || []); pieces(); });
 $('#centre').addEventListener('pointerdown', () => document.body.classList.remove('ouvert')); $('#fil').onscroll = () => { $('#bas').hidden = enBas(); }; $('#bas').onclick = () => versBas();
@@ -468,11 +504,15 @@ document.addEventListener('click', e => {
   const a = e.target.closest('a[href]'); if (a) { e.preventDefault(); appel('ouvrir', { cible: a.href }).catch(x => dire(String(x))); }
   const b = e.target.closest('[data-copier]'); if (b) { copier(b.closest('.code').querySelector('code').textContent); b.textContent = 'Copié'; setTimeout(() => b.textContent = 'Copier', 1500); }
 });
-document.addEventListener('pointerdown', e => { const m = $('#menu'); if (!m.hidden && !m.contains(e.target) && !m._a?.contains(e.target)) m.hidden = true; });
+document.addEventListener('keydown', e => { if (e.key === 'Tab' || e.key.startsWith('Arrow')) document.body.classList.add('clavier'); }, true);
+document.addEventListener('pointerdown', e => { document.body.classList.remove('clavier'); const m = $('#menu'); if (!m.hidden && !m.contains(e.target) && !m._a?.contains(e.target)) m.hidden = true; });
 document.addEventListener('keydown', e => {
   const m = $('#menu'); if (!m.hidden) { const B = [...m.querySelectorAll('button')], i = B.indexOf(document.activeElement); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); B[(i + (e.key === 'ArrowDown' ? 1 : -1) + B.length) % B.length].focus(); } if (e.key === 'Escape') { e.preventDefault(); fermerMenu(); } return; }
-  if ($('#reglages').open) return; if (e.key === 'Escape' && cur()?.tour) { e.preventDefault(); return arreter(); } if (!e.ctrlKey || e.altKey || e.shiftKey) return;
-  const f = { n: () => nouvelle(), k: chercher, b: plier, j: details, ',': () => reglages() }[e.key.toLowerCase()]; if (f) { e.preventDefault(); f(); }
+  if ($('#reglages').open) return;
+  if (e.ctrlKey && !e.altKey && (e.key === '²' || (e.shiftKey && 'df'.includes(e.key.toLowerCase())))) { e.preventDefault(); return volet.basculer(e.key === '²' ? 'terminal' : { d: 'modifs', f: 'fichiers' }[e.key.toLowerCase()]); }
+  if (e.target.closest?.('.terminal')) return; // le terminal garde ses propres raccourcis
+  if (e.key === 'Escape' && cur()?.tour) { e.preventDefault(); return arreter(); } if (!e.ctrlKey || e.altKey || e.shiftKey) return;
+  const f = { n: () => nouvelle(), k: chercher, l: () => { volet.ouvrir('nav'); volet.nav.focus(); }, b: plier, j: details, ',': () => reglages() }[e.key.toLowerCase()]; if (f) { e.preventDefault(); f(); }
 });
 $('#reglages').onclick = e => { if (e.target === $('#reglages')) $('#reglages').close(); };
 

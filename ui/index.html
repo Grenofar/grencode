@@ -40,11 +40,7 @@
     <div id="titre" data-tauri-drag-region></div>
     <span class="vide" data-tauri-drag-region></span>
     <button id="voir-details" class="icone" data-i="details" title="Détails de la session (Ctrl+J)" aria-label="Détails de la session"></button>
-    <div class="fenetre">
-      <button data-f="minimize" data-i="reduire" aria-label="Réduire"></button>
-      <button data-f="toggleMaximize" data-i="agrandir" aria-label="Agrandir"></button>
-      <button data-f="close" data-i="croix" aria-label="Fermer"></button>
-    </div>
+    <button id="voir-volet" class="icone" data-i="panneauD" title="Afficher le panneau" aria-label="Afficher le panneau"></button>
   </div>
   <div id="corps">
     <div id="centre">
@@ -55,7 +51,7 @@
         <form id="saisie">
           <div id="pieces"></div>
           <div class="champ">
-            <button type="button" id="joindre" class="icone" data-i="plus" title="Joindre un fichier ou une image" aria-label="Joindre un fichier ou une image"></button>
+            <button type="button" id="joindre" class="icone" data-i="plus" title="Ajouter" aria-label="Ajouter" aria-haspopup="menu"></button>
             <textarea id="texte" rows="1" aria-label="Message"></textarea>
             <button type="submit" id="envoyer" class="icone"></button>
           </div>
@@ -72,6 +68,22 @@
     <aside id="details" aria-label="Détails de la session"></aside>
   </div>
 </main>
+<aside id="volet" aria-label="Panneau" hidden>
+  <div id="volet-poignee" role="separator" aria-orientation="vertical" aria-label="Largeur du panneau" tabindex="0"></div>
+  <div class="barre" data-tauri-drag-region>
+    <div id="onglets" role="tablist"></div>
+    <button id="onglet-plus" class="icone" data-i="plus" title="Nouvel onglet" aria-label="Nouvel onglet" aria-haspopup="menu"></button>
+    <span class="vide" data-tauri-drag-region></span>
+    <button id="volet-plein" class="icone" data-i="plein" aria-label="Agrandir ou réduire le panneau"></button>
+    <button id="volet-masquer" class="icone" data-i="panneauD" title="Masquer le panneau" aria-label="Masquer le panneau"></button>
+  </div>
+  <div id="volet-corps"></div>
+</aside>
+<div class="fenetre">
+  <button data-f="minimize" data-i="reduire" aria-label="Réduire"></button>
+  <button data-f="toggleMaximize" data-i="agrandir" aria-label="Agrandir"></button>
+  <button data-f="close" data-i="croix" aria-label="Fermer"></button>
+</div>
 <dialog id="reglages" aria-label="Paramètres"></dialog>
 <div id="menu" role="menu" hidden></div>
 <div id="bulle" role="tooltip" hidden></div>
