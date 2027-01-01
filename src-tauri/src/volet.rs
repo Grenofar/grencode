@@ -87,6 +87,13 @@ fn decouper_diff(d: &str) -> Vec<Value> {
 /// Les serveurs lancés par la personne sur ce PC, pour les ouvrir d'un clic dans le navigateur.
 #[tauri::command(async)]
 pub fn serveurs() -> Vec<Value> {
+    let web = ["node", "python", "uvicorn", "gunicorn", "php", "ruby", "deno", "bun", "java", "go", "vite", "next", "hugo", "caddy", "nginx", "flask", "MainThread", "npm"];
+    let mut r: Vec<(u16, String)> = vec![];
+    for (p, _, n) in ecoutes(|n| web.iter().any(|w| n.starts_with(w))) { if !r.iter().any(|x| x.0 == p) { r.push((p, n)); } }
+    r.sort(); r.into_iter().map(|(p, n)| json!({"port": p, "nom": n})).collect()
+}
+/// Les ports ouverts par la personne, avec le programme qui les tient : (port, programme, nom).
+pub fn ecoutes(garder: impl Fn(&str) -> bool) -> Vec<(u16, i32, String)> {
     let moi = unsafe { libc::getuid() }.to_string(); let mut ports: HashMap<String, u16> = HashMap::new();
     for f in ["/proc/net/tcp", "/proc/net/tcp6"] {
         for l in fs::read_to_string(f).unwrap_or_default().lines().skip(1) {
@@ -94,17 +101,16 @@ pub fn serveurs() -> Vec<Value> {
             if c.len() > 9 && c[3] == "0A" && c[7] == moi { if let Some(p) = c[1].rsplit(':').next().and_then(|p| u16::from_str_radix(p, 16).ok()) { if p >= 1024 { ports.insert(format!("socket:[{}]", c[9]), p); } } }
         }
     }
-    let mut r: Vec<(u16, String)> = vec![];
+    let mut r = vec![];
     for e in fs::read_dir("/proc").into_iter().flatten().flatten() {
-        if !e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()) { continue; }
+        let Ok(pid) = e.file_name().to_string_lossy().parse::<i32>() else { continue };
         let nom = fs::read_to_string(e.path().join("comm")).unwrap_or_default().trim().to_string();
-        let web = ["node", "python", "uvicorn", "gunicorn", "php", "ruby", "deno", "bun", "java", "go", "vite", "next", "hugo", "caddy", "nginx", "flask", "MainThread", "npm"].iter().any(|n| nom.starts_with(n));
-        if !web { continue; }
+        if !garder(&nom) { continue; }
         for d in fs::read_dir(e.path().join("fd")).into_iter().flatten().flatten() {
-            if let Some(p) = fs::read_link(d.path()).ok().and_then(|l| ports.get(l.to_string_lossy().as_ref()).copied()) { if !r.iter().any(|x| x.0 == p) { r.push((p, nom.clone())); } }
+            if let Some(p) = fs::read_link(d.path()).ok().and_then(|l| ports.get(l.to_string_lossy().as_ref()).copied()) { r.push((p, pid, nom.clone())); }
         }
     }
-    r.sort(); r.into_iter().map(|(p, n)| json!({"port": p, "nom": n})).collect()
+    r
 }
 
 // ---------- Terminaux ----------

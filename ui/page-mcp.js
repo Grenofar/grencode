@@ -43,13 +43,24 @@ export function pageMcp(e, { h, appel, dire, reglages, segments }) {
   const ajouter = h('button.bouton', { text: 'Ajouter un connecteur', onclick: () => afficherFormulaire() });
   actions.append(ajouter);
   racine.append(liste, actions);
+  const surLePc = h('div'); racine.append(surLePc);
   e.append(racine);
 
   // ---------- Formulaire ----------
   let formulaire = null;
 
   async function rouvrir() {
-    dessinerListe();
+    dessinerListe(); dessinerLocaux();
+  }
+
+  // ---------- Connecteurs déjà présents sur le PC ----------
+  async function dessinerLocaux() {
+    const L = await appel('mcp_locaux').catch(err => { dire(String(err)); return []; });
+    surLePc.replaceChildren(...(!L.length ? [] : [h('h3', { text: 'Trouvés sur ton PC' }), h('p', { text: 'Déclarés dans une autre app ou dans un de tes dossiers. Ils lancent un programme sur ton PC, et en mode YOLO ton IA s\u2019en sert sans demander.' }), ...L.map(c => h('div.reglage', {},
+      h('div', { style: 'min-width:0;overflow-wrap:anywhere' }, c.nom, h('small', { text: `${c.source} · ${c.detail}${c.cles.length ? ' · avec sa clé ' + c.cles.join(', ') : ''}` })),
+      c.introuvable ? h('small', { text: 'Programme introuvable', style: 'flex-shrink:0' }) : h('button.bouton', { type: 'button', text: 'Ajouter', 'aria-label': 'Ajouter ' + c.nom, onclick: async () => {
+        try { const nom = await appel('mcp_local_ajouter', { nom: c.nom, source: c.source, detail: c.detail }); dire(`${nom} ajouté. Pris en compte au prochain message.`); await rouvrir(); } catch (err) { dire(String(err)); }
+      } })))]));
   }
 
   function effacerFormulaire() {
@@ -128,5 +139,5 @@ export function pageMcp(e, { h, appel, dire, reglages, segments }) {
   for (const [nom, depart] of [['Exa : recherche', { nom: 'exa', url: 'https://mcp.exa.ai/mcp' }], ['Playwright : navigateur', { nom: 'playwright', type: 'commande', commande: 'npx -y @playwright/mcp@latest' }]])
     actions.append(h('button.bouton', { text: nom, onclick: () => afficherFormulaire(depart) }));
 
-  dessinerListe();
+  dessinerListe(); dessinerLocaux();
 }

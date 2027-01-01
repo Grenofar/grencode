@@ -13,6 +13,8 @@ Une interface de bureau **légère** pour coder avec une **IA locale**. Rust et 
 - Prend tes messages **pendant le travail** : ils sont transmis dès la fin de l'action en cours.
 - A un **navigateur intégré que l'IA pilote** : elle ouvre ton site, clique, lit les erreurs et vérifie ses corrections.
 - Affiche les **modifications**, les **fichiers** et un vrai **terminal** dans des onglets.
+- Ouvre une **conversation annexe** : une question à part, sans rien ajouter à la session en cours.
+- Suit les **tâches en arrière-plan** : sites lancés, commandes longues, agents. Tu lis leur sortie et tu les arrêtes.
 - Fait regarder tes **images** par une IA qui les voit, si la tienne ne sait pas.
 - Branche des **connecteurs MCP** : recherche, base de données, outils maison.
 - Se met à jour **toute seule**, avec des versions signées.
@@ -53,11 +55,19 @@ Demande par exemple : « lance le site, ouvre-le et teste tous les boutons ». L
 - Rien n'est gardé : ni cookies, ni historique.
 - L'appareil photo joint une image de la page à ton message.
 
+## Conversation annexe
+« + » puis **Conversation annexe**, ou `Ctrl + ;`. L'IA reçoit un résumé de la session et peut lire les fichiers du projet. Elle ne modifie rien et ne lance rien, même en mode YOLO. Le résumé remplace une copie complète, qu'une IA locale mettrait longtemps à relire. Ses réponses ne rejoignent la session que si tu cliques sur « Envoyer à la session principale ».
+
+Une IA locale fait une chose à la fois : si elle travaille déjà, ta réponse arrive à la fin de son action en cours.
+
+## Tâches en arrière-plan
+Un bouton en haut de la fenêtre compte ce qui tourne. Un site lancé par l'IA **reste ouvert** tant que tu ne l'arrêtes pas ; il s'arrête avec GrenCode, ou si tu changes d'IA.
+
 ## Images
 Coche « Sait lire les images » pour une de tes IA. Quand tu glisses une image et que ton IA ne la voit pas, GrenCode te propose un **compte rendu** : il charge l'autre IA, elle décrit l'image, puis la tienne reprend la discussion. Sur mon PC, l'aller-retour prend environ **1 min 30**.
 
 ## Connecteurs MCP
-**Paramètres → Connecteurs**, puis une adresse web ou une commande. Ils sont partagés avec Qwen Code dans le terminal. Une commande MCP s'exécute sur ton PC : n'ajoute que des connecteurs de confiance.
+**Paramètres → Connecteurs**, puis une adresse web ou une commande. Ceux **déjà déclarés sur ton PC** (Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, LM Studio, Gemini CLI, `.mcp.json` d'un projet) sont proposés et s'ajoutent d'un clic, clés comprises. Ils sont partagés avec Qwen Code dans le terminal. Une commande MCP s'exécute sur ton PC : n'ajoute que des connecteurs de confiance.
 
 ## Ce que ça pèse
 Mesuré sur un seul PC, sous Debian 13 :
@@ -65,7 +75,7 @@ Mesuré sur un seul PC, sous Debian 13 :
 | | RAM |
 |---|---|
 | GrenCode | environ 170 Mo, un peu plus avec une page ouverte |
-| Qwen Code | 125 à 290 Mo pendant le travail, puis fermé après 45 secondes de repos |
+| Qwen Code | 125 à 290 Mo pendant le travail, puis fermé après 45 secondes de repos, sauf si une tâche tourne encore |
 
 GrenCode ne charge pas les pilotes graphiques : **la mémoire de la carte reste pour le modèle**.
 

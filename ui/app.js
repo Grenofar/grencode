@@ -7,6 +7,7 @@ const T = window.__TAURI__, appel = T.core.invoke, $ = s => document.querySelect
 
 // ---------- Petits outils ----------
 const TRACES = {
+  taches: 'M4 6.500h.01M8 6.500h12M4 12h.01M8 12h12M4 17.500h.01M8 17.500h12',
   panneauD: 'M4 5h16v14H4zM14.500 5v14', plein: 'M14 4h6v6M20 4l-6.500 6.500M10 20H4v-6M4 20l6.500-6.500', modifs: 'M4 4h16v16H4zM12 7.500v5M9.500 10h5M9.500 15.500h5', serveur: 'M4 5h16v5.500H4zM4 13.500h16V19H4zM7.500 7.800h.01M7.500 16.300h.01', lecture: 'M8 5.500v13l10.500-6.500z',
   recharge: 'M19.500 12a7.500 7.500 0 1 1-2.200-5.300M19.500 4v4.500H15', telephone: 'M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15A1.500 1.500 0 0 1 16 21H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3M11 18h2', photo: 'M4 8h3.500L9 5.500h6L16.500 8H20v11H4zM12 16.500a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400', externe: 'M14 4h6v6M20 4l-9 9M18 14v5H5V6h5', oeil: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
   menu: 'M4 7h16M4 12h11M4 17h16', gauche: 'M14.5 6l-6 6 6 6', droite: 'M9.5 6l6 6-6 6', portable: 'M6 5.5h12V15H6zM6 15l-2.5 3.5h17L18 15', cube: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9', code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.7 5l-3.4 14', bulles: 'M7 16l-3.5 2 1-4A6.5 6.5 0 1 1 7 16M14 19.5a6 6 0 0 0 3 .3l3.500 1.700-1-3.500a6 6 0 0 0-1-8',
@@ -167,7 +168,7 @@ async function envoyer(regard = false) {
   let images = [];
   if (aveugle()) {
     if (!regard) { attente(); $('#attente .fort')?.focus(); return; }
-    if ([...S.conv.values()].some(x => x.tour)) return dire('Attends la fin de la réponse en cours pour montrer une image.');
+    if (occupe()) return dire('Attends la fin de la réponse en cours pour montrer une image.');
     images = S.pieces.filter(p => EST_IMAGE.test(p));
   }
   const demande = [txt || (images.length ? 'Regarde cette image et aide-moi.' : ''), ...S.pieces.filter(p => !images.includes(p)).map(p => '@' + p.replace(/ /g, '\\ '))].filter(Boolean).join('\n');
@@ -218,19 +219,28 @@ function finir(c) {
   if (t.coupe) t.items.push({ k: 'note', t: 'Arrêté.' });
   if (t.ecrits) appel('mesure_ajouter', { mesure: { s: c.id, i: c.tours.indexOf(t), duree: t.duree, gen: t.gen, mes: t.mes, ecrits: t.ecrits, fin: t.fin } }).catch(() => {});
   if (c.id === S.id) { dessinerTour(t); bouton(); dessinerContexte(); dessinerDetails(); } else { c.nonlu = true; dire('Terminé : ' + titreDe(c)); }
-  if (c.id === S.id) volet?.actualiser();
+  if (c.id === S.id) { volet?.actualiser(); compterTaches(); }
   dessinerListe(); if (c.file.length) { const n = c.file.join('\n\n'); c.file = []; attente(); partir(c, n, t.relais); }
 }
 
 // ---------- Flux de Qwen Code ----------
 T.event.listen('qwen', ({ payload: p }) => {
   const c = S.conv.get(p.session); if (!c) return;
-  if (p.fin) { if (c.tour && c.tour.parti) { if (!c.tour.coupe) c.tour.items.push({ k: 'erreur', t: 'Qwen Code s’est arrêté.' + (p.erreur ? '\n' + p.erreur : '') }); finir(c); } return; }
+  if (p.fin) { for (const t of c.tours) for (const i of t.items) if (i.fond === 'running') { i.fond = 'cancelled'; i.fin = Date.now(); } // Qwen Code fermé : ses surveillances aussi
+    if (c.tour && c.tour.parti) { if (!c.tour.coupe) c.tour.items.push({ k: 'erreur', t: 'Qwen Code s’est arrêté.' + (p.erreur ? '\n' + p.erreur : '') }); finir(c); } return; }
   for (const l of p.lignes) { try { recevoir(c, JSON.parse(l)); } catch (e) { console.error(e, l.slice(0, 200)); } }
   if (c.id === S.id && c.tour) demanderDessin(c);
 });
+// Une surveillance lancée par l'IA peut la réveiller après sa réponse : la suite s'ajoute à cette réponse.
+function reveiller(c, d) {
+  const t = c.tours.at(-1), cause = d.type === 'user' && Array.isArray(d.message?.content) && d.message.content.find(b => b.type === 'text' && /^Monitor "/.test(b.text))?.text;
+  if (!t || !cause) return null;
+  Object.assign(t, { fini: false, coupe: false, relais: false, parti: true, vif: null, debut: Date.now() - (t.duree || 0), etape: 'Lecture' }); t.items.push({ k: 'note', t: 'Une surveillance a réveillé l’IA : ' + cause.replace(/^Monitor /, '').slice(0, 160) });
+  c.tour = t; battre(); dessinerListe(); if (c.id === S.id) bouton(); return t;
+}
 function recevoir(c, d) {
-  const t = c.tour; if (!t) return; const now = performance.now(), dern = t.items[t.items.length - 1];
+  if (d.type === 'system') return suivreAgent(c, d);
+  const t = c.tour || reveiller(c, d); if (!t) return; const now = performance.now(), dern = t.items[t.items.length - 1];
   if (d.type === 'stream_event' && !d.parent_tool_use_id) {
     const e = d.event;
     if (e.type === 'message_start') { t.t1 = 0; if (!t.relais) t.etape = 'Lecture'; }
@@ -240,14 +250,24 @@ function recevoir(c, d) {
       if (dern.k === 'outil') { dern.brut += x; t.etape = 'Prépare une action'; } else { dern.t += x; t.etape = dern.k === 'pense' ? 'Réflexion' : 'Écriture'; }
     } else if (e.type === 'content_block_stop' && dern) { dern.vif = false; dern.fin = now; }
   } else if (d.type === 'assistant' && !d.parent_tool_use_id) {
-    for (const b of d.message.content || []) if (b.type === 'tool_use') { let o = t.items.find(i => i.id === b.id && i.k === 'outil'); if (!o) t.items.push(o = { k: 'outil', id: b.id }); [o.nom, o.args] = deplier(b.name, b.input); o.vif = false; o.brut = ''; }
+    for (const b of d.message.content || []) if (b.type === 'tool_use') { let o = t.items.find(i => i.id === b.id && i.k === 'outil'); if (!o) t.items.push(o = { k: 'outil', id: b.id }); o.le ||= Date.now(); [o.nom, o.args] = deplier(b.name, b.input); o.vif = false; o.brut = ''; }
     const u = d.message.usage; if (u?.output_tokens) { t.ecrits += u.output_tokens; if (t.t1 && t.tn - t.t1 > 150) { t.gen += t.tn - t.t1; t.mes = (t.mes || 0) + u.output_tokens; } /* trop court pour mesurer une vitesse */ t.car = 0; t.t1 = 0; t.ctx = c.ctx = u.input_tokens + u.output_tokens; dessinerContexte(); }
   } else if (d.type === 'user') {
-    for (const b of Array.isArray(d.message.content) ? d.message.content : []) if (b.type === 'tool_result') { const o = t.items.find(i => i.id === b.tool_use_id); if (o) { o.res = (typeof b.content === 'string' ? b.content : JSON.stringify(b.content) || '').slice(0, 6000); o.ok = !b.is_error; } t.etape = t.relais ? t.etape : 'Lecture'; }
+    for (const b of Array.isArray(d.message.content) ? d.message.content : []) if (b.type === 'tool_result') { const o = t.items.find(i => i.id === b.tool_use_id); if (o) { o.res = (typeof b.content === 'string' ? b.content : JSON.stringify(b.content) || '').slice(0, 6000); o.ok = !b.is_error; o.fin = Date.now(); if (/^Background shell \w+ started/.test(o.res)) compterTaches(); } t.etape = t.relais ? t.etape : 'Lecture'; }
     if (c.file.length && t.items.every(i => i.k !== 'outil' || i.ok !== undefined)) relayer(c);
   } else if (d.type === 'control_request' && d.request.subtype === 'can_use_tool') { const [nom, args] = deplier(d.request.tool_name, d.request.input); t.items.push({ k: 'accord', req: d.request_id, nom, args, entree: d.request.input }); t.etape = 'Attend ta réponse'; dessinerListe(); }
   else if (d.type === 'result') { if (d.is_error && !t.coupe && !t.relais) t.items.push({ k: 'erreur', t: d.error?.message || d.result || 'La demande a échoué.' }); finir(c); }
 }
+// ---------- Tâches en arrière-plan ----------
+// Qwen Code annonce ses agents et ses surveillances. Les commandes, elles, sont suivies par Rust.
+function suivreAgent(c, d) { const x = d.data || {}; for (const t of c.tours) for (const i of t.items) if (i.k === 'outil' && i.id === x.tool_use_id) { i.fond = x.status || 'running'; if (i.fond !== 'running') i.fin = Date.now(); } if (c.id === S.id) compterTaches(); }
+const agents = () => { const c = cur(); return (c?.tours || []).flatMap(t => t.items.filter(i => i.k === 'outil' && (i.nom === 'agent' || i.nom === 'monitor')).map(i => {
+  const cours = i.fond ? i.fond === 'running' : i.ok === undefined && t === c.tour, iso = x => x ? new Date(x).toISOString() : null;
+  return { id: i.id, genre: i.nom === 'agent' ? 'agent' : 'surveillance', etat: cours ? 'en cours' : i.fond === 'failed' || i.ok === false ? 'échec' : i.fond === 'cancelled' ? 'arrêtée' : 'terminée', titre: (i.nom === 'agent' ? 'Agent : ' : 'Surveille : ') + (i.args?.description || ''), debut: iso(i.le), fin: cours ? null : iso(i.fin) };
+})); };
+let minuterie; function noterTaches(n) { S.taches = n; const b = $('#voir-taches'); b.hidden = !n; b.querySelector('b').textContent = n; b.title = n === 1 ? '1 tâche en arrière-plan' : `${n} tâches en arrière-plan`; b.setAttribute('aria-label', b.title); clearTimeout(minuterie); if (n) minuterie = setTimeout(compterTaches, 5000); }
+async function compterTaches() { const id = S.id, l = await appel('taches_lister', { session: id }).catch(() => []); if (id === S.id) noterTaches([...l, ...agents()].filter(t => t.etat === 'en cours').length); }
+const occupe = () => [...S.conv.values()].some(c => c.tour) || !!volet?.annexeOccupee();
 // Ouverture d'un site externe par l'IA : la demande vient de l'app, pas de Qwen Code.
 T.event.listen('navigateur-accord', ({ payload: p }) => {
   const c = S.conv.get(p.session), t = c?.tour; if (!t) return void appel('nav_accord', { id: p.id, oui: false });
@@ -417,7 +437,7 @@ function pieces() { $('#pieces').replaceChildren(...S.pieces.map((p, n) => h('sp
 const indice = () => { $('#texte').placeholder = cur()?.tour ? 'Ajoute une précision, l’IA en tiendra compte' : P.vue === 'chat' ? 'Écris ton message' : 'Décris ce que tu veux faire'; };
 function ajuster() { const t = $('#texte'); t.style.height = 'auto'; if (t.value && t.clientWidth) t.style.height = t.scrollHeight + 'px'; bouton(); }
 let largeur = 0; new ResizeObserver(() => { const l = $('#texte').clientWidth; if (l !== largeur) { largeur = l; ajuster(); } }).observe($('#texte'));
-function tout() { document.body.classList.remove('ouvert'); dessinerListe(); dessinerTitre(); choix(); dessinerFil(); dessinerContexte(); attente(); pieces(); ajuster(); dessinerDetails(); volet?.actualiser(); $('#bas').hidden = true; }
+function tout() { document.body.classList.remove('ouvert'); dessinerListe(); dessinerTitre(); choix(); dessinerFil(); dessinerContexte(); attente(); pieces(); ajuster(); dessinerDetails(); volet?.actualiser(); noterTaches(0); compterTaches(); $('#bas').hidden = true; }
 
 // ---------- Menus ----------
 function menu(ancre, items) {
@@ -427,12 +447,13 @@ function menu(ancre, items) {
 }
 function fermerMenu() { const m = $('#menu'); if (m.hidden) return; m.hidden = true; m._a?.isConnected && m._a.focus(); }
 async function changerModele(id) {
-  if ([...S.conv.values()].some(c => c.tour)) return dire('Attends la fin de la demande en cours pour changer d’IA.');
+  if (occupe()) return dire('Attends la fin de la demande en cours pour changer d’IA.');
+  if (id !== P.ia && S.taches) dire('Les tâches en arrière-plan s’arrêteront à ton prochain message.');
   P.ia = id; garder(); await garderVite(); dessinerModele(); dessinerContexte();
   if (iaChoisie()?.commande) pret().then(async ok => ok || dire(await raisonEchec()), e => dire(String(e))); else { const l = S.moteur.lance; if (l) await appel('moteur_arreter', { ia: l }); etatMoteur(); }
 }
 const menuModele = e => menu(e.currentTarget, [...P.ias.map(p => [p.nom, `${p.modele} · contexte ${Math.round(p.contexte / 1024)}k`, () => changerModele(p.id), P.ia === p.id]), ...(P.ias.length ? [null] : []),
-  ['Gérer les IA', 'Ajouter, modifier ou retirer', () => reglages('ia')], ...(iaChoisie()?.commande && ['pret', 'charge'].includes(S.moteur.etat) ? [['Éteindre', 'Libère la RAM et la carte graphique', async () => { if ([...S.conv.values()].some(c => c.tour)) return dire('Arrête d’abord la demande en cours.'); if (!await appel('moteur_arreter', { ia: P.ia })) dire('L’IA reste chargée : un autre programme l’utilise.'); etatMoteur(); }]] : [])]);
+  ['Gérer les IA', 'Ajouter, modifier ou retirer', () => reglages('ia')], ...(iaChoisie()?.commande && ['pret', 'charge'].includes(S.moteur.etat) ? [['Éteindre', 'Libère la RAM et la carte graphique', async () => { if (occupe()) return dire('Arrête d’abord la demande en cours.'); if (!await appel('moteur_arreter', { ia: P.ia })) dire('L’IA reste chargée : un autre programme l’utilise.'); etatMoteur(); }]] : [])]);
 $('#variante').onclick = menuModele; $('#modele').onclick = e => !iaChoisie() ? reglages('ia') : S.moteur.etat === 'arrete' && iaChoisie().commande ? changerModele(P.ia) : menuModele(e);
 $('#mode').onclick = e => menu(e.currentTarget, Object.entries(MODES).map(([k, [n, d]]) => [n, d, () => { P.mode = k; garder(); choix(); const c = cur(); if (c.tour?.parti) appel('controler', { session: c.id, message: { type: 'control_request', request_id: crypto.randomUUID(), request: { subtype: 'set_permission_mode', mode: k } } }).catch(() => {}); }, P.mode === k]));
 $('#dossier').onclick = e => { const D = [...new Set([...S.liste.map(s => s.dossier).filter(d => d !== S.DISC), ...P.dossiers])].slice(0, 9); menu(e.currentTarget, [...D.map(d => [base(d), '', () => nouvelle(d), d === cur().dossier]), ...(D.length ? [null] : []), ['Choisir un autre dossier', '', choisirDossier]]); };
@@ -479,13 +500,13 @@ async function pageMemoire(e) {
     await new Promise(r => setTimeout(r, 3000));
   }
 }
-function pageTouches(e) { e.append(h('div.touches', {}, [['Entrée', 'Envoyer, même pendant que l’IA travaille'], ['Maj + Entrée', 'Aller à la ligne'], ['Échap', 'Arrêter la réponse en cours'], ['Ctrl + N', 'Nouvelle session'], ['Ctrl + K', 'Rechercher une discussion'], ['Ctrl + L', 'Ouvrir le navigateur'], ['Ctrl + Maj + D', 'Voir les modifications'], ['Ctrl + Maj + F', 'Voir les fichiers'], ['Ctrl + ²', 'Ouvrir le terminal'], ['Ctrl + B', 'Afficher ou masquer les discussions'], ['Ctrl + J', 'Afficher ou masquer les détails'], ['Ctrl + V', 'Coller une image copiée'], ['Ctrl + ,', 'Ouvrir les paramètres']].flatMap(([k, t]) => [h('span', {}, h('kbd', { text: k })), h('span', { text: t })]))); }
+function pageTouches(e) { e.append(h('div.touches', {}, [['Entrée', 'Envoyer, même pendant que l’IA travaille'], ['Maj + Entrée', 'Aller à la ligne'], ['Échap', 'Arrêter la réponse en cours'], ['Ctrl + N', 'Nouvelle session'], ['Ctrl + K', 'Rechercher une discussion'], ['Ctrl + L', 'Ouvrir le navigateur'], ['Ctrl + Maj + D', 'Voir les modifications'], ['Ctrl + Maj + F', 'Voir les fichiers'], ['Ctrl + ²', 'Ouvrir le terminal'], ['Ctrl + ;', 'Poser une question annexe'], ['Ctrl + Maj + B', 'Voir les tâches en arrière-plan'], ['Ctrl + B', 'Afficher ou masquer les discussions'], ['Ctrl + J', 'Afficher ou masquer les détails'], ['Ctrl + V', 'Coller une image copiée'], ['Ctrl + ,', 'Ouvrir les paramètres']].flatMap(([k, t]) => [h('span', {}, h('kbd', { text: k })), h('span', { text: t })]))); }
 
 // ---------- Événements ----------
 document.querySelectorAll('[data-i]').forEach(e => e.insertAdjacentHTML('afterbegin', ico(e.dataset.i)));
 $('#ajouter').innerHTML = ico('plus') + 'Ajouter un dossier<span class="vide"></span>' + ico('chevron', 'bout');
 const etroit = () => innerWidth <= 820, cache = () => etroit() ? !document.body.classList.contains('ouvert') : P.replie, plier = () => { if (etroit()) return document.body.classList.toggle('ouvert'); P.replie = !P.replie; garder(); apparence(); }, chercher = () => { if (cache()) plier(); $('.recherche').hidden = false; $('#cherche').focus(); }, details = () => { if (innerWidth <= 1120) { P.details = true; document.body.classList.toggle('force-details'); } else { P.details = !P.details; garder(); } apparence(); dessinerDetails(); };
-document.querySelectorAll('.plier').forEach(b => b.onclick = plier); $('#voir-details').onclick = details; $('#ajouter').onclick = choisirDossier; $('#rechercher').onclick = chercher;
+document.querySelectorAll('.plier').forEach(b => b.onclick = plier); $('#voir-details').onclick = details; $('#voir-taches').onclick = () => volet.ouvrir('taches'); $('#ajouter').onclick = choisirDossier; $('#rechercher').onclick = chercher;
 document.querySelectorAll('[data-page]').forEach(b => b.onclick = () => reglages(b.dataset.page)); $('#nouveau').onclick = () => nouvelle();
 $('#cherche').oninput = dessinerListe; $('#cherche').onblur = () => { if (!$('#cherche').value) $('.recherche').hidden = true; }; $('#cherche').onkeydown = e => { if (e.key === 'Escape') { $('#cherche').value = ''; $('#cherche').blur(); dessinerListe(); } };
 $('#avant').onclick = () => voyager(S.passe, S.futur); $('#apres').onclick = () => voyager(S.futur, S.passe);
@@ -502,8 +523,8 @@ function modifsSession() {
   const f = new Map(); for (const t of cur()?.tours || []) for (const i of t.items) if (modif(i) && i.ok !== false) { const d = differences(i.args), c = i.args.file_path || '?', a = f.get(c) || { chemin: c, etat: 'modifié', plus: 0, moins: 0, diff: [] }; a.plus += d.plus; a.moins += d.moins; a.diff.push('@@ modification @@', ...d.l.map(([x, l]) => (x === 'aj' ? '+' : x === 're' ? '-' : ' ') + l)); f.set(c, a); }
   return [...f.values()].map(x => ({ ...x, diff: x.diff.join('\n') }));
 }
-volet = creerVolet({ P, h, ico, md, colorer, appel, dire, garder, menu, copier, modifsSession, ecouter: T.event.listen, dossier: () => cur()?.dossier, montrerImage: joindreChemin, joindre: joindreChemin });
-$('#joindre').onclick = e => menu(e.currentTarget, [['Joindre un fichier ou une image', 'Tu peux aussi le glisser ici', joindre], ['Navigateur intégré', 'Ton IA peut l’ouvrir et s’y déplacer', () => volet.ouvrir('nav')], null, ['Connecteurs MCP', 'Donner d’autres outils à ton IA', () => reglages('mcp')]]);
+volet = creerVolet({ P, h, ico, md, colorer, appel, dire, garder, menu, copier, modifsSession, ecouter: T.event.listen, dossier: () => cur()?.dossier, session: () => S.id, tours: () => cur()?.tours || [], occupee: () => !!cur()?.tour, ia: () => iaChoisie() && P.ia, agents, compter: noterTaches, decrire, preparer: async t => { if (!await pret(t) && !t.coupe) throw await raisonEchec(); }, versPrincipale: t => { const x = $('#texte'); x.value = [x.value.trim(), t].filter(Boolean).join('\n\n'); ajuster(); x.focus(); }, montrerImage: joindreChemin, joindre: joindreChemin });
+$('#joindre').onclick = e => menu(e.currentTarget, [['Joindre un fichier ou une image', 'Tu peux aussi le glisser ici', joindre], ['Navigateur intégré', 'Ton IA peut l’ouvrir et s’y déplacer', () => volet.ouvrir('nav')], ['Conversation annexe', 'Une question à part, sans rien ajouter ici', () => volet.ouvrir('annexe')], null, ['Connecteurs MCP', 'Donner d’autres outils à ton IA', () => reglages('mcp')]]);
 T.event.listen('tauri://drag-enter', () => $('#saisie').classList.add('depot')); T.event.listen('tauri://drag-leave', () => $('#saisie').classList.remove('depot'));
 T.event.listen('tauri://drag-drop', e => { $('#saisie').classList.remove('depot'); S.pieces.push(...e.payload.paths || []); pieces(); });
 $('#centre').addEventListener('pointerdown', () => document.body.classList.remove('ouvert')); $('#fil').onscroll = () => { $('#bas').hidden = enBas(); }; $('#bas').onclick = () => versBas();
@@ -516,7 +537,7 @@ document.addEventListener('pointerdown', e => { document.body.classList.remove('
 document.addEventListener('keydown', e => {
   const m = $('#menu'); if (!m.hidden) { const B = [...m.querySelectorAll('button')], i = B.indexOf(document.activeElement); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); B[(i + (e.key === 'ArrowDown' ? 1 : -1) + B.length) % B.length].focus(); } if (e.key === 'Escape') { e.preventDefault(); fermerMenu(); } return; }
   if ($('#reglages').open) return;
-  if (e.ctrlKey && !e.altKey && (e.key === '²' || (e.shiftKey && 'df'.includes(e.key.toLowerCase())))) { e.preventDefault(); return volet.basculer(e.key === '²' ? 'terminal' : { d: 'modifs', f: 'fichiers' }[e.key.toLowerCase()]); }
+  if (e.ctrlKey && !e.altKey && (e.key === '²' || e.key === ';' || (e.shiftKey && 'dfb'.includes(e.key.toLowerCase())))) { e.preventDefault(); return volet.basculer({ '²': 'terminal', ';': 'annexe', d: 'modifs', f: 'fichiers', b: 'taches' }[e.key.toLowerCase()]); }
   if (e.target.closest?.('.terminal')) return; // le terminal garde ses propres raccourcis
   if (e.key === 'Escape' && cur()?.tour) { e.preventDefault(); return arreter(); } if (!e.ctrlKey || e.altKey || e.shiftKey) return;
   const f = { n: () => nouvelle(), k: chercher, l: () => { volet.ouvrir('nav'); volet.nav.focus(); }, b: plier, j: details, ',': () => reglages() }[e.key.toLowerCase()]; if (f) { e.preventDefault(); f(); }

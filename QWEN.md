@@ -13,6 +13,9 @@ App de bureau Linux (Rust + Tauri 2) qui donne une interface à Qwen Code et aux
 | `ui/md.js` | affiche le Markdown |
 | `src-tauri/src/navigateur.rs`, `navigateur.js` | navigateur intégré et ses outils pour l'IA |
 | `src-tauri/src/volet.rs`, `ui/volet.js`, `ui/navigateur.js` | panneau à onglets : modifications, fichiers, terminal |
+| `src-tauri/src/taches.rs`, `ui/taches.js` | tâches en arrière-plan : liste, sortie, arrêt |
+| `src-tauri/src/mcp_local.rs` | connecteurs déjà présents sur le PC, proposés dans la page des connecteurs |
+| `ui/annexe.js` | conversation annexe, en lecture seule |
 | `src-tauri/src/ia.rs`, `mcp.rs`, `maj.rs` et `ui/page-*.js` | profils d'IA, connecteurs, mises à jour et leurs pages |
 | `essais/` | tests écrits par Claude. **Tu ne peux pas les modifier** : c'est ton code qui doit les faire passer |
 

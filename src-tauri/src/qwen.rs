@@ -1,6 +1,6 @@
 //! Dialogue avec Qwen Code : une ligne JSON par message, un processus par session active.
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdin, Stdio};
@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const CONSIGNE: &str = "GrenCode a un navigateur intégré, visible par la personne. Ses outils : mcp__navigateur__ouvrir, lire, cliquer, ecrire, defiler, naviguer, taille. Après avoir modifié une page web, lance son serveur en arrière-plan, ouvre-la et clique vraiment sur ce que tu as changé avant de dire que ça marche.";
+const MODES: [&str; 5] = ["plan", "default", "auto-edit", "auto", "yolo"];
 const REPOS: Duration = Duration::from_secs(45);
 
 struct Proc {
@@ -16,7 +17,9 @@ struct Proc {
     entree: Option<ChildStdin>,
     occupe: bool,
     dernier: Instant,
-    reglages: (String, String),
+    ia: String,
+    mode: Arc<Mutex<String>>,
+    veilles: HashSet<String>,
 }
 #[derive(Default)]
 pub struct Sessions(Mutex<HashMap<String, Proc>>);
@@ -27,7 +30,7 @@ fn ecrire(p: &mut Proc, v: &Value) -> Result<(), String> {
     writeln!(e, "{v}").and_then(|_| e.flush()).map_err(|e| e.to_string())
 }
 
-fn uuid_valide(s: &str) -> bool {
+pub fn uuid_valide(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
@@ -52,11 +55,17 @@ fn programme_qwen() -> Result<std::path::PathBuf, String> {
         .ok_or_else(|| "Qwen Code est introuvable. Installe Node.js 22, puis lance dans un terminal : npm install -g @qwen-code/qwen-code".into())
 }
 
-fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, ia: &str) -> Result<Proc, String> {
+/// La conversation annexe lit le projet et ne change rien : toute demande d'autorisation est refusée ici.
+fn refuser(app: &AppHandle, id: &str, v: &Value) {
+    let rep = json!({"type":"control_response","response":{"subtype":"success","request_id":v["request_id"],"response":{"behavior":"deny","message":"Conversation annexe : tu peux seulement lire les fichiers du projet. Réponds avec ce que tu sais, sans réessayer."}}});
+    if let Some(p) = app.state::<Sessions>().0.lock().unwrap().get_mut(id) { let _ = ecrire(p, &rep); }
+}
+
+fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, ia: &str, annexe: bool) -> Result<Proc, String> {
     if !uuid_valide(id) {
         return Err("Identifiant de session invalide".into());
     }
-    if !["plan", "default", "auto-edit", "auto", "yolo"].contains(&mode) {
+    if !MODES.contains(&mode) {
         return Err("Mode inconnu".into());
     }
     if !std::path::Path::new(dossier).is_dir() {
@@ -105,13 +114,25 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
     });
     let (tx, rx) = mpsc::channel::<String>();
     let (app_nav, id_nav, images) = (app.clone(), id.to_string(), prof["images"] == true);
-    let mode_nav = mode.to_string();
+    let mode_actuel = Arc::new(Mutex::new(mode.to_string()));
+    let mode_nav = mode_actuel.clone();
     std::thread::spawn(move || {
         for l in BufReader::new(sortie).lines().map_while(Result::ok) {
-            if l.starts_with("{\"type\":\"system\"") { continue; }
+            if l.starts_with("{\"type\":\"system\"") {
+                // Une tâche de fond peut réveiller l'IA : chaque réponse commence par « init ».
+                if l.starts_with("{\"type\":\"system\",\"subtype\":\"init\"") {
+                    if let Some(p) = app_nav.state::<Sessions>().0.lock().unwrap().get_mut(&id_nav) { p.occupe = true; }
+                }
+                if !l.starts_with("{\"type\":\"system\",\"subtype\":\"task_") { continue; }
+                if let Ok(v) = serde_json::from_str::<Value>(&l) { suivre_veille(&app_nav, &id_nav, &v); }
+            }
+            if annexe && l.starts_with("{\"type\":\"control_request\"") {
+                if let Ok(v) = serde_json::from_str::<Value>(&l) { refuser(&app_nav, &id_nav, &v); }
+                continue;
+            }
             // Outils du navigateur intégré : l'app y répond elle-même.
             if l.starts_with("{\"type\":\"control_request\"") && l.contains("\"mcp_message\"") {
-                if let Ok(v) = serde_json::from_str::<Value>(&l) { repondre_mcp(app_nav.clone(), v, crate::navigateur::Contexte { session: id_nav.clone(), mode: mode_nav.clone(), images }); continue; }
+                if let Ok(v) = serde_json::from_str::<Value>(&l) { repondre_mcp(app_nav.clone(), v, crate::navigateur::Contexte { session: id_nav.clone(), mode: mode_nav.lock().unwrap().clone(), images }); continue; }
             }
             if tx.send(l).is_err() { break; }
         }
@@ -141,7 +162,7 @@ fn lancer(app: &AppHandle, id: &str, dossier: &str, reprise: bool, mode: &str, i
         let err: Vec<String> = fin_err.lock().unwrap().iter().cloned().collect();
         let _ = app.emit("qwen", json!({"session": id, "fin": true, "code": code, "erreur": err.join("\n")}));
     });
-    Ok(Proc { enfant, entree, occupe: false, dernier: Instant::now(), reglages: (mode.into(), ia.to_string()) })
+    Ok(Proc { enfant, entree, occupe: false, dernier: Instant::now(), ia: ia.to_string(), mode: mode_actuel, veilles: HashSet::new() })
 }
 
 /// Ferme proprement un processus : fin d'entrée, puis arrêt du groupe s'il traîne.
@@ -156,22 +177,54 @@ fn fermer(mut p: Proc) {
     let _ = p.enfant.wait();
 }
 
-#[tauri::command(async)]
-pub fn envoyer(app: AppHandle, s: State<Sessions>, session: String, dossier: String, texte: String, reprise: bool, mode: String, ia: String) -> Result<(), String> {
+/// Retient les surveillances en cours : tant qu'il en reste une, Qwen Code ne doit pas se fermer.
+fn suivre_veille(app: &AppHandle, session: &str, v: &Value) {
+    let Some(t) = v["data"]["task_id"].as_str().filter(|t| t.starts_with("mon_")) else { return };
+    if let Some(p) = app.state::<Sessions>().0.lock().unwrap().get_mut(session) {
+        if v["subtype"] == "task_started" || v["data"]["status"] == "running" { p.veilles.insert(t.into()); } else { p.veilles.remove(t); }
+    }
+}
+/// Le programme de Qwen Code pour cette session, s'il est ouvert.
+pub fn pid(app: &AppHandle, session: &str) -> Option<i32> {
+    app.state::<Sessions>().0.lock().unwrap().get(session).map(|p| p.enfant.id() as i32)
+}
+/// Ferme une session au repos. La discussion reste enregistrée et reprend au prochain message.
+pub fn fermer_session(app: &AppHandle, session: &str) -> Result<(), String> {
+    let s = app.state::<Sessions>();
     let mut m = s.0.lock().unwrap();
-    let reglages = (mode.clone(), ia.clone());
-    if m.get(&session).is_some_and(|p| !p.occupe && p.reglages != reglages) {
+    if m.get(session).is_some_and(|p| p.occupe) { return Err("Arrête d'abord la réponse en cours.".into()); }
+    let p = m.remove(session); drop(m);
+    if let Some(p) = p { fermer(p); }
+    Ok(())
+}
+fn changer_mode(p: &mut Proc, mode: &str) -> Result<(), String> {
+    *p.mode.lock().unwrap() = mode.into();
+    ecrire(p, &json!({"type":"control_request","request_id":"mode","request":{"subtype":"set_permission_mode","mode":mode}}))
+}
+
+#[tauri::command(async)]
+pub fn envoyer(app: AppHandle, s: State<Sessions>, session: String, dossier: String, texte: String, reprise: bool, mode: String, ia: String, annexe: Option<bool>) -> Result<(), String> {
+    let annexe = annexe.unwrap_or(false);
+    let mode = if annexe { "default".to_string() } else { mode };
+    let mut m = s.0.lock().unwrap();
+    // Une autre IA demande un nouveau Qwen Code. Un autre mode, non : le relancer arrêterait les tâches de fond.
+    if m.get(&session).is_some_and(|p| !p.occupe && p.ia != ia) {
         let p = m.remove(&session).unwrap();
         drop(m);
         fermer(p);
         m = s.0.lock().unwrap();
     }
     if !m.contains_key(&session) {
-        let mut p = lancer(&app, &session, &dossier, reprise, &mode, &ia)?;
-        ecrire(&mut p, &json!({"type":"control_request","request_id":"init","request":{"subtype":"initialize","sdkMcpServers":{"navigateur":{"name":"navigateur"}}}}))?;
+        let mut p = lancer(&app, &session, &dossier, reprise, &mode, &ia, annexe)?;
+        let serveurs = if annexe { json!({}) } else { json!({"navigateur":{"name":"navigateur"}}) };
+        ecrire(&mut p, &json!({"type":"control_request","request_id":"init","request":{"subtype":"initialize","sdkMcpServers":serveurs}}))?;
         m.insert(session.clone(), p);
     }
     let p = m.get_mut(&session).unwrap();
+    if *p.mode.lock().unwrap() != mode {
+        if !MODES.contains(&mode.as_str()) { return Err("Mode inconnu".into()); }
+        changer_mode(p, &mode)?;
+    }
     p.occupe = true;
     ecrire(p, &json!({"type":"user","session_id":session,"parent_tool_use_id":null,"message":{"role":"user","content":texte}}))
 }
@@ -183,18 +236,23 @@ pub fn controler(s: State<Sessions>, session: String, message: Value) -> Result<
         return Err("Message refusé".into());
     }
     match s.0.lock().unwrap().get_mut(&session) {
-        Some(p) => ecrire(p, &message),
+        Some(p) => {
+            let r = &message["request"];
+            if r["subtype"] == "set_permission_mode" { if let Some(m) = r["mode"].as_str() { *p.mode.lock().unwrap() = m.into(); } }
+            ecrire(p, &message)
+        }
         None => Err("Cette session n'est plus active.".into()),
     }
 }
 
-/// Ferme les sessions au repos pour rendre la mémoire de Node.
+/// Ferme les sessions au repos pour rendre la mémoire de Node, sauf si une tâche de fond tourne encore.
 pub fn surveiller(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(5));
         let s = app.state::<Sessions>();
-        for p in s.0.lock().unwrap().values_mut() {
-            if !p.occupe && p.dernier.elapsed() > REPOS { p.entree.take(); }
+        for (id, p) in s.0.lock().unwrap().iter_mut() {
+            if p.occupe || p.entree.is_none() || p.dernier.elapsed() <= REPOS { continue; }
+            if p.veilles.is_empty() && !crate::taches::en_route(id, p.enfant.id() as i32) { p.entree.take(); }
         }
     });
 }

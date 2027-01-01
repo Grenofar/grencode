@@ -4,10 +4,12 @@ mod discussions;
 mod moteur;
 mod navigateur;
 mod qwen;
+mod taches;
 mod volet;
 mod ia;
 mod maj;
 mod mcp;
+mod mcp_local;
 
 use serde_json::{json, Value};
 use tauri::Manager;
@@ -159,11 +161,12 @@ fn main() {
             moteur::moteur_etat, moteur::moteur_demarrer, moteur::moteur_arreter, moteur::moteur_journal, moteur::memoire,
             qwen::envoyer, qwen::controler,
             navigateur::nav_aller, navigateur::nav_action, navigateur::nav_placer, navigateur::nav_photo, navigateur::nav_accord,
+            taches::taches_lister, taches::tache_sortie, taches::tache_arreter, taches::taches_arreter,
             volet::modifications, volet::fichiers_lister, volet::fichier_lire, volet::serveurs,
             volet::terminal_ouvrir, volet::terminal_ecrire, volet::terminal_taille, volet::terminal_fermer,
             ia::cle_ecrire, ia::ia_detecter, ia::image_decrire,
             maj::maj_chercher, maj::maj_installer, maj::maj_redemarrer,
-            mcp::mcp_lister, mcp::mcp_ajouter, mcp::mcp_retirer, mcp::mcp_activer
+            mcp::mcp_lister, mcp::mcp_ajouter, mcp::mcp_retirer, mcp::mcp_activer, mcp_local::mcp_locaux, mcp_local::mcp_local_ajouter
         ])
         .build(tauri::generate_context!())
         .expect("démarrage impossible");

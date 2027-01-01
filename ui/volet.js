@@ -1,5 +1,7 @@
-// Panneau de droite à onglets : modifications, navigateur, fichiers et terminaux.
+// Panneau de droite à onglets : modifications, navigateur, fichiers, terminaux, conversation annexe et tâches.
 import { creerNavigateur } from './navigateur.js';
+import { creerAnnexe } from './annexe.js';
+import { creerTaches } from './taches.js';
 
 export function creerVolet(o) {
   const { P, h, ico, md, colorer, appel, dire, menu, garder, ecouter, dossier, modifsSession, joindre } = o;
@@ -81,8 +83,11 @@ export function creerVolet(o) {
   // ---------- Onglets ----------
   const TYPES = {
     modifs: ['Modifications', 'modifs', 'Ctrl + Maj + D', vueModifs], nav: ['Navigateur', 'web', 'Ctrl + L', g => creerNavigateur({ ...o, demander: () => ouvrir('nav'), renommer: t => { if (g.titre !== t) { g.titre = t; dessiner(); } } })],
-    fichiers: ['Fichiers', 'dossier', 'Ctrl + Maj + F', vueFichiers], terminal: ['Terminal', 'terminal', 'Ctrl + ²', vueTerminal]
+    fichiers: ['Fichiers', 'dossier', 'Ctrl + Maj + F', vueFichiers], terminal: ['Terminal', 'terminal', 'Ctrl + ²', vueTerminal],
+    annexe: ['Conversation annexe', 'bulles', 'Ctrl + ;', () => annexe], taches: ['Tâches en arrière-plan', 'taches', 'Ctrl + Maj + B', () => creerTaches({ ...o, ouvrirSite: u => nav.vue.aller(u) })]
   };
+  // Une seule conversation annexe : elle continue de recevoir sa réponse quand l'onglet est fermé.
+  const annexe = creerAnnexe(o);
   // Le navigateur existe dès le départ : l'IA peut demander à l'ouvrir à tout moment.
   const nav = { type: 'nav', titre: 'Navigateur' }; nav.vue = TYPES.nav[3](nav);
   const choix = () => Object.entries(TYPES).map(([t, [nom, , touche]]) => [nom, touche, () => ouvrir(t, t === 'terminal')]);
@@ -111,7 +116,7 @@ export function creerVolet(o) {
   $('#onglet-plus').onclick = e => menu(e.currentTarget, choix()); $('#volet-masquer').onclick = masquer; $('#voir-volet').onclick = () => ouvrir();
   $('#volet-plein').onclick = () => { plein = !plein; document.body.classList.toggle('volet-plein', plein); dessiner(); };
   addEventListener('resize', () => ouvert && largeur());
-  return { ouvrir, basculer, masquer, estOuvert: () => ouvert, nav: nav.vue,
+  return { ouvrir, basculer, masquer, estOuvert: () => ouvert, nav: nav.vue, annexeOccupee: annexe.occupee,
     // Appelé quand on change de session ou qu'une réponse se termine.
     actualiser() { const d = dossier(); if (ouvert && actif && (d !== ici || actif.type !== 'terminal')) actif.vue.actualise?.(); ici = d; } };
 }

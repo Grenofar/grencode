@@ -26,7 +26,7 @@ fn decouper(texte: &str) -> Result<Vec<String>, String> {
     Ok(mots)
 }
 
-fn lire_reglages() -> Result<Value, String> {
+pub fn lire_reglages() -> Result<Value, String> {
     let contenu = match fs::read_to_string(crate::maison().join(".qwen/settings.json")) {
         Ok(v) => v,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
@@ -38,7 +38,7 @@ fn lire_reglages() -> Result<Value, String> {
     }
 }
 
-fn ecrire_reglages(r: &Value) -> Result<(), String> {
+pub fn ecrire_reglages(r: &Value) -> Result<(), String> {
     let p = crate::maison().join(".qwen/settings.json");
     let sauve = crate::maison().join(".qwen/settings.json.avant-grencode");
     if p.exists() && !sauve.exists() {
@@ -183,11 +183,12 @@ pub fn lister(reglages: &Value) -> Vec<Value> {
 
     let mut resultat = vec![];
     for (nom, srv) in serveurs.as_object().unwrap() {
-        let type_ = if srv.get("httpUrl").is_some() { "web" } else { "commande" };
+        let type_ = if srv.get("command").is_none() { "web" } else { "commande" };
         let actif = !excl.contains(nom.as_str());
         let detail = match type_ {
             "web" => srv["httpUrl"]
                 .as_str()
+                .or(srv["url"].as_str())
                 .unwrap_or("")
                 .split('?')
                 .next()

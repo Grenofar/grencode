@@ -41,6 +41,8 @@ fn fiche(p: &Path) -> Fiche {
         let Ok(v) = serde_json::from_str::<Value>(&l) else { continue };
         if humain(&v) {
             let t = textes(&v);
+            // Une conversation annexe n'a pas sa place dans la liste : dossier vide, donc jamais affichée.
+            if t.starts_with("[Conversation annexe") { r = Some((String::new(), String::new())); break; }
             let t = t.rsplit("[Fin du compte rendu]").next().unwrap_or(&t).to_string();
             let t = t.lines().find(|l| !l.trim().is_empty()).unwrap_or("Sans titre").trim().chars().take(90).collect();
             r = Some((v["cwd"].as_str().unwrap_or("").to_string(), t));
